@@ -63,7 +63,7 @@ static int same_name(const TomlNode *node, const char *name, int len)
 	return 1;
 }
 
-static int find_child(P3Toml *doc, int parent, const char *name, int len)
+int toml_child(P3Toml *doc, int parent, const char *name, int len)
 {
 	int i, index = 0;
 	if (doc->nodes[parent].type == NODE_ARRAY) {
@@ -88,6 +88,7 @@ static int add_node(P3Toml *doc, int parent, char *name, int len, int type, int 
 	node = &doc->nodes[doc->count];
 	node->name = name;
 	node->name_len = len;
+	node->from = node->to = 0;
 	node->value.number = 0;
 	node->parent = parent;
 	node->line = doc->line;
@@ -135,7 +136,7 @@ static int parse_header(P3Toml *doc)
 		len = parse_name(doc, &name);
 		if (len < 0) return -1;
 		more = next_name(doc);
-		node = find_child(doc, table, name, len);
+		node = toml_child(doc, table, name, len);
 		if (node < 0) {
 			node = add_node(doc, table, name, len, NODE_TABLE, more ? 0 : NODE_DEFINED);
 			if (node < 0) return -1;
@@ -248,6 +249,92 @@ static u32 scale_float(u32 mantissa, int power, int negative)
 	return sign | (u32)(exponent + 127) << 23 | (mantissa & 0x7fffff);
 }
 
+static int whole_digits(char *out, u32 value)
+{
+	char digits[10];
+	int count = 0, i;
+	do digits[count++] = '0' + value % 10; while (value /= 10);
+	for (i = 0; i < count; i++) out[i] = digits[count - 1 - i];
+	return count;
+}
+
+int toml_format_int(char *out, int value)
+{
+	int len = 0;
+	if (value < 0) out[len++] = '-';
+	len += whole_digits(out + len, value < 0 ? -(u32)value : (u32)value);
+	out[len] = 0;
+	return len;
+}
+
+static u32 shortest_digits(u32 bits, int *power)
+{
+	static const int nudges[] = { 0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6 };
+	u32 mantissa = (bits << 8) | 0x80000000, value, unit;
+	int exponent = (int)(bits >> 23 & 255) - 127, i;
+	*power = 0;
+	while (exponent > 29) {
+		mantissa = ((unsigned long long)mantissa * 0xcccccccdu) >> 32;
+		exponent -= 3;
+		if (!(mantissa & 0x80000000)) { mantissa <<= 1; exponent--; }
+		++*power;
+	}
+	while (exponent < 26) {
+		mantissa = ((unsigned long long)mantissa * 0xa0000000u) >> 32;
+		exponent += 4;
+		if (!(mantissa & 0x80000000)) { mantissa <<= 1; exponent--; }
+		--*power;
+	}
+	mantissa = (mantissa >> (31 - exponent)) + (mantissa >> (30 - exponent) & 1);
+	for (unit = 1000000000; unit > 1; unit /= 10) {
+		value = (mantissa + unit / 2) / unit;
+		for (i = 0; i < 3 && value; i++)
+			if (scale_float((value + nudges[i]) * unit, *power, 0) == (bits & 0x7fffffff)) return (value + nudges[i]) * unit;
+	}
+	for (i = 0; i < (int)(sizeof(nudges) / sizeof(nudges[0])); i++)
+		if (scale_float(mantissa + nudges[i], *power, 0) == (bits & 0x7fffffff)) return mantissa + nudges[i];
+	return 0;
+}
+
+int toml_format_float(char *out, u32 bits)
+{
+	char digits[10];
+	int power, count, point, i, len = 0;
+	u32 value;
+	if ((bits & 0x7f800000) == 0x7f800000) return -1;
+	if (bits >> 31) out[len++] = '-';
+	if (!(bits & 0x7f800000)) {
+		out[len] = '0'; out[len + 1] = '.'; out[len + 2] = '0'; out[len + 3] = 0;
+		return len + 3;
+	}
+	value = shortest_digits(bits, &power);
+	if (!value) return -1;
+	for (; value % 10 == 0; value /= 10) power++;
+	count = whole_digits(digits, value);
+	point = count + power;
+	if (point > 9 || point < -3) {
+		out[len++] = digits[0];
+		out[len++] = '.';
+		if (count == 1) out[len++] = '0';
+		for (i = 1; i < count; i++) out[len++] = digits[i];
+		out[len++] = 'e';
+		return len + toml_format_int(out + len, point - 1);
+	}
+	if (point <= 0) {
+		out[len++] = '0';
+		out[len++] = '.';
+		for (i = point; i < 0; i++) out[len++] = '0';
+	}
+	for (i = 0; i < count; i++) {
+		if (i == point && i) out[len++] = '.';
+		out[len++] = digits[i];
+	}
+	for (; i < point; i++) out[len++] = '0';
+	if (count <= point) { out[len++] = '.'; out[len++] = '0'; }
+	out[len] = 0;
+	return len;
+}
+
 static int float_digits(P3Toml *doc, u32 *mantissa, int *dropped)
 {
 	int count = 0;
@@ -334,7 +421,7 @@ static int parse_word(P3Toml *doc, int node, const char *word, int value)
 	return 0;
 }
 
-static int parse_scalar(P3Toml *doc, int node)
+static int parse_value(P3Toml *doc, int node)
 {
 	switch (*doc->pos) {
 	case '"':
@@ -345,6 +432,15 @@ static int parse_scalar(P3Toml *doc, int node)
 	case '[': return fail(doc, "arrays inside arrays are not supported");
 	}
 	return parse_number(doc, node);
+}
+
+static int parse_scalar(P3Toml *doc, int node)
+{
+	int from = doc->pos - doc->text;
+	if (parse_value(doc, node) < 0) return -1;
+	doc->nodes[node].from = from;
+	doc->nodes[node].to = doc->pos - doc->text;
+	return 0;
 }
 
 static int skip_lines(P3Toml *doc)
@@ -382,7 +478,7 @@ static int parse_setting(P3Toml *doc, int table)
 		len = parse_name(doc, &name);
 		if (len < 0) return -1;
 		more = next_name(doc);
-		node = find_child(doc, table, name, len);
+		node = toml_child(doc, table, name, len);
 		if (more && node >= 0) {
 			if (doc->nodes[node].type != NODE_TABLE) return fail(doc, "this name already holds a value");
 			if (doc->nodes[node].flags & NODE_DEFINED) return fail(doc, "this table is already defined");
@@ -414,6 +510,7 @@ int toml_node_limit(const char *text, int size)
 int toml_parse(P3Toml *doc, char *text, int size)
 {
 	int i, table = 0;
+	doc->text = text;
 	doc->pos = text;
 	doc->end = text + size;
 	*doc->end = 0;
@@ -425,11 +522,14 @@ int toml_parse(P3Toml *doc, char *text, int size)
 	while (skip_lines(doc) || doc->pos != doc->end) {
 		if (doc->line > MAX_LINES) return fail(doc, "file is too long");
 		if (*doc->pos == '[') {
+			if (doc->count == 1) doc->nodes[0].to = doc->pos - text;
 			table = parse_header(doc);
 			if (table < 0) return -1;
 		} else if (parse_setting(doc, table) < 0)
 			return -1;
+		doc->nodes[table].to = doc->pos - text;
 	}
+	if (doc->count == 1) doc->nodes[0].to = size;
 	for (i = 1; i < doc->count; i++) doc->nodes[i].name[doc->nodes[i].name_len] = 0;
 	return 0;
 }
@@ -440,7 +540,7 @@ int toml_find(P3Toml *doc, const char *key)
 	for (;;) {
 		if (doc->nodes[node].type != NODE_TABLE && doc->nodes[node].type != NODE_ARRAY) return -1;
 		for (len = 0; key[len] && key[len] != '.'; len++) ;
-		node = find_child(doc, node, key, len);
+		node = toml_child(doc, node, key, len);
 		if (node < 0 || !key[len]) return node;
 		key += len + 1;
 	}

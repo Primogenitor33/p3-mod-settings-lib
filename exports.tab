@@ -11,6 +11,11 @@ DECLARE_EXPORT_TABLE(p3toml, 1, 1)
 	DECLARE_EXPORT(toml_bool)
 	DECLARE_EXPORT(toml_float)
 	DECLARE_EXPORT(toml_str)
+	DECLARE_EXPORT(toml_type)
+	DECLARE_EXPORT(toml_free)
+	DECLARE_EXPORT(toml_save_int)
+	DECLARE_EXPORT(toml_save_bool)
+	DECLARE_EXPORT(toml_save_float)
 END_EXPORT_TABLE
 
 void _retonly() {}

@@ -1,13 +1,10 @@
 #include <loadcore.h>
 #include <sysmem.h>
-#include <ioman.h>
 #include <stdio.h>
-#include "toml.h"
+#include "file.h"
 
 IRX_ID("p3toml", 1, 0);
 extern struct irx_export_table _exp_p3toml;
-
-#define MAX_FILE 0x8000
 
 static P3Toml *report(const char *path, const char *problem)
 {
@@ -15,48 +12,42 @@ static P3Toml *report(const char *path, const char *problem)
 	return 0;
 }
 
-static P3Toml *read_file(const char *path, int fd)
+void toml_free(P3Toml *doc)
 {
-	int size = lseek(fd, 0, SEEK_END), room, got;
-	char *text;
-	P3Toml *doc;
-	if (size < 0 || lseek(fd, 0, SEEK_SET) < 0) return report(path, "cannot read the file");
-	if (size > MAX_FILE) return report(path, "file is larger than 32 KB");
-	text = AllocSysMemory(ALLOC_LAST, size + 1, 0);
-	if (!text) return report(path, "not enough IOP memory");
-	for (got = 0; got < size; got += room) {
-		room = read(fd, text + got, size - got);
-		if (room <= 0) break;
-	}
-	if (got < size) {
-		FreeSysMemory(text);
-		return report(path, "cannot read the file");
-	}
-	room = toml_node_limit(text, size);
-	doc = AllocSysMemory(ALLOC_LAST, sizeof(P3Toml) + room * sizeof(TomlNode), 0);
+	if (!doc) return;
+	FreeSysMemory(doc->text);
+	FreeSysMemory(doc);
+}
+
+P3Toml *toml_load(const char *path, char *text, int size)
+{
+	int room = toml_node_limit(text, size);
+	P3Toml *doc = AllocSysMemory(ALLOC_LAST, sizeof(P3Toml) + room * sizeof(TomlNode), 0);
 	if (!doc) {
 		FreeSysMemory(text);
-		return report(path, "not enough IOP memory");
+		return 0;
 	}
 	doc->path = path;
-	doc->text = text;
 	doc->max = room;
 	doc->nodes = (TomlNode *)(doc + 1);
-	if (toml_parse(doc, text, size) >= 0) return doc;
-	printf("[p3toml] %s line %d: %s, using defaults\n", path, doc->line, doc->error);
-	FreeSysMemory(text);
-	FreeSysMemory(doc);
-	return 0;
+	toml_parse(doc, text, size);
+	return doc;
 }
 
 P3Toml *toml_open(const char *path)
 {
 	P3Toml *doc;
-	int fd = open(path, O_RDONLY);
-	if (fd < 0) return report(path, "file not found");
-	doc = read_file(path, fd);
-	close(fd);
-	return doc;
+	char *text;
+	int size;
+	file_finish(path);
+	size = file_read(path, 0, &text);
+	if (size < 0) return report(path, file_problem(size));
+	doc = toml_load(path, text, size);
+	if (!doc) return report(path, file_problem(FILE_NO_MEMORY));
+	if (!doc->error) return doc;
+	printf("[p3toml] %s line %d: %s, using defaults\n", path, doc->line, doc->error);
+	toml_free(doc);
+	return 0;
 }
 
 void toml_close(P3Toml *doc)
@@ -69,8 +60,7 @@ void toml_close(P3Toml *doc)
 		if (node->type != NODE_TABLE && node->name_len && !(node->flags & NODE_USED))
 			printf("[p3toml] %s line %d: %s is not a known setting\n", doc->path, node->line, node->name);
 	}
-	FreeSysMemory(doc->text);
-	FreeSysMemory(doc);
+	toml_free(doc);
 }
 
 static TomlNode *get(P3Toml *doc, const char *key, int type, const char *wanted)
@@ -89,6 +79,12 @@ static TomlNode *get(P3Toml *doc, const char *key, int type, const char *wanted)
 int toml_has(P3Toml *doc, const char *key)
 {
 	return doc && toml_find(doc, key) >= 0;
+}
+
+int toml_type(P3Toml *doc, const char *key)
+{
+	int i = doc ? toml_find(doc, key) : -1;
+	return i < 0 ? TOML_NONE : doc->nodes[i].type + 1;
 }
 
 int toml_count(P3Toml *doc, const char *key)

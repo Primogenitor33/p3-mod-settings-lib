@@ -106,4 +106,4 @@ def Main():
     print('all passed' if not Failed else f'{Failed} failed')
     return bool(Failed)
 
-sys.exit(Main())
+if __name__ == '__main__': sys.exit(Main())

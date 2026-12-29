@@ -1,6 +1,6 @@
 # p3toml: TOML settings for p3irx plugins
 
-An IRX that reads a TOML file for other plugins. It needs only the IOP, not the game or the p3irx core.
+An IRX that reads a TOML file for other plugins, and saves single settings back to it. It needs only the IOP, not the game or the p3irx core.
 
 ## Install
 
@@ -35,11 +35,26 @@ toml_close(doc);
 | `toml_count(doc, key)` | The length of a list, or -1 |
 | `toml_has(doc, key)` | 1 when the key exists |
 | `toml_close(doc)` | Nothing. It frees the memory and logs settings that nobody read |
+| `toml_free(doc)` | Nothing. The same without the log lines, for a plugin that doesn't read every setting |
+| `toml_type(doc, key)` | The kind of the setting, `TOML_NONE` when it doesn't exist. The kinds are in `p3toml.h` |
+| `toml_save_int(path, key, value)` | 1 when saved, else 0 |
+| `toml_save_bool(path, key, value)` | 1 when saved, else 0 |
+| `toml_save_float(path, key, bits)` | 1 when saved, else 0. `bits` as in `toml_float` |
 
 - A key is a path with dots, `table.name`, and an item of a list is `table.list.0`.
 - Every function accepts 0 as `doc` and then gives the fallback, so a plugin needs no check of its own.
 - `path` has to stay valid until `toml_close`.
 - One bad line rejects the whole file, so a plugin never runs on half of its settings.
+
+## Saving
+
+- Only the value is replaced. Comments, spacing, line ends, order and settings the plugin doesn't know stay byte for byte.
+- A missing setting is added at the end of its table, and a missing table or file is created.
+- The kind of a setting never changes. A save that would put a number over text, a list or a table is refused, and so is any save to a file with a mistake.
+- The new text is read back by the parser before anything is written.
+- The text goes to `mymod.toml.new` first, then to `mymod.toml`, and the copy is removed. If the game is closed in between, the next open or save finishes the job from the copy. PCSX2 has no rename for host files, so this is the way to never lose the settings.
+- An open `doc` keeps its old values. Close it and open the file again to see saved ones.
+- The game waits while a callback writes, so save when something changes, not every frame.
 
 What the log says:
 
@@ -63,7 +78,7 @@ What the log says:
 Decimal numbers run from -2147483648 to 2147483647. Hexadecimal, octal and binary go up to 32 bits, for addresses.
 A file can be 32 KB. Its bytes are not checked for valid UTF-8.
 
-While a file is open it takes its own size plus 16 bytes per setting, table and list item, and `toml_close` gives that back.
+While a file is open it takes its own size plus 20 bytes per setting, table and list item, and `toml_close` gives that back.
 
 ## Build
 
@@ -78,8 +93,11 @@ The SDK path defaults to a folder next to this one. `example/` is a plugin that 
 
     python3 test/TestParser.py
     python3 test/TestIrx.py
+    python3 test/TestSave.py
 
 - `TestParser.py` builds the parser for the PC with memory checks on, and compares it with Python's own TOML reader on good, bad and unsupported files and on 20000 randomly damaged ones.
 - `TestIrx.py` runs the built IRX and the example in the SDK's IOP simulator: missing, broken, binary, oversized and mistyped files, and no memory left.
+- `TestSave.py` checks saving on the PC: exact edits, refusals, unreadable and read-only files, no memory left, and a stop at each step of the write. It also compares 11109 random saves with Python's TOML reader.
+- In PCSX2 2.6.3 with the US disc, a script saved two settings through the flow utilities. The file kept its comments, and the values were still there after a restart.
 
-Not tested: PCSX2 or real hardware.
+Not tested: real hardware.
