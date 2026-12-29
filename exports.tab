@@ -1,0 +1,16 @@
+DECLARE_EXPORT_TABLE(p3toml, 1, 1)
+	DECLARE_EXPORT(_start)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(_retonly)
+	DECLARE_EXPORT(toml_open)
+	DECLARE_EXPORT(toml_close)
+	DECLARE_EXPORT(toml_has)
+	DECLARE_EXPORT(toml_count)
+	DECLARE_EXPORT(toml_int)
+	DECLARE_EXPORT(toml_bool)
+	DECLARE_EXPORT(toml_float)
+	DECLARE_EXPORT(toml_str)
+END_EXPORT_TABLE
+
+void _retonly() {}

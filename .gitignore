@@ -1,0 +1,4 @@
+obj/
+*.elf
+__pycache__/
+test/build/

@@ -1,0 +1,16 @@
+#include <p3toml.h>
+
+p3toml_IMPORTS_start
+I_toml_open
+I_toml_close
+I_toml_has
+I_toml_count
+I_toml_int
+I_toml_bool
+I_toml_float
+I_toml_str
+p3toml_IMPORTS_end
+
+stdio_IMPORTS_start
+I_printf
+stdio_IMPORTS_end

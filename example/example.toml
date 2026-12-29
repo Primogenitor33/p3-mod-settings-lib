@@ -1,0 +1,8 @@
+name = "night drive"
+enabled = true
+
+[tracks]
+volume = 80
+address = 0x005D4014
+speed = 1.25
+list = [1000, 1001, 2005]
