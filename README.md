@@ -7,6 +7,10 @@ An IRX that reads a TOML file for other plugins, and saves single settings back 
 Copy `p3toml.irx` into `irxme/p3fes/` and list it in `plugins.txt` there, above every plugin that uses it. It has no game addresses, so another game with PS2-IRX-ME can use it from its own folder.
 A plugin listed above it, or without it, fails to load, and the log says so.
 
+## In an Aemulus package
+
+Put `p3toml.irx` in the package of the plugin that uses it. It has no package of its own, because on its own it does nothing. When several packages bring it, Aemulus keeps the newest and loads it first.
+
 ## Use it in a plugin
 
 Add `-I/path/to/p3irx-toml/include` to `IOP_INCS`, and list the functions you call in `imports.lst`:
