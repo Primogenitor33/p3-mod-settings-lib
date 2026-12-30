@@ -67,4 +67,4 @@ You need [the toolchain](https://github.com/Primogenitor33/ps2-irx-me/blob/caa2a
 
 ## Credits
 
-Alexankitty.
+Alexankitty. GPLv3, see `LICENSE`.
