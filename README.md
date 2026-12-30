@@ -86,6 +86,8 @@ While a file is open it takes its own size plus 20 bytes per setting, table and 
 
 ## Build
 
+Build with PS2-IRX-ME 0.9.1, commit `caa2a6f`. It is the last version for plugins in C, and what it builds runs on newer loaders too.
+
     export PS2DEV=/path/to/ps2dev PS2SDK=$PS2DEV/ps2sdk
     export PATH=$PATH:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2SDK/bin
     make IRXME_SDK=/path/to/ps2-irx-me
