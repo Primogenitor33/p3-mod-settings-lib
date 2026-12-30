@@ -9,7 +9,7 @@ sys.path.insert(0, Here)
 sys.dont_write_bytecode = True
 from TestParser import Good
 
-Path, Copy = b'host:p3irx/mod.toml', b'host:p3irx/mod.toml.new'
+Path, Copy = b'host:irxme/p3fes/mod.toml', b'host:irxme/p3fes/mod.toml.new'
 Int, Bool, Float = 4, 5, 6
 Failed = 0
 

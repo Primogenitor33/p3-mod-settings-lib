@@ -1,4 +1,2 @@
-obj/
-*.elf
+build/
 __pycache__/
-test/build/

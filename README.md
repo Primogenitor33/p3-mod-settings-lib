@@ -1,10 +1,10 @@
-# p3toml: TOML settings for p3irx plugins
+# p3toml: TOML settings for PS2-IRX-ME plugins
 
-An IRX that reads a TOML file for other plugins, and saves single settings back to it. It needs only the IOP, not the game or the p3irx core.
+An IRX that reads a TOML file for other plugins, and saves single settings back to it. It needs only the IOP, not the game or the PS2-IRX-ME core.
 
 ## Install
 
-Copy `p3toml.irx` into `p3irx/` and list it in `plugins.txt` above every plugin that uses it.
+Copy `p3toml.irx` into `irxme/p3fes/` and list it in `plugins.txt` there, above every plugin that uses it. It has no game addresses, so another game with PS2-IRX-ME can use it from its own folder.
 A plugin listed above it, or without it, fails to load, and the log says so.
 
 ## Use it in a plugin
@@ -20,7 +20,7 @@ Add `-I/path/to/p3irx-toml/include` to `IOP_INCS`, and list the functions you ca
     p3toml_IMPORTS_end
 
 ```c
-P3Toml *doc = toml_open("host:p3irx/mymod.toml");
+P3Toml *doc = toml_open("host:irxme/p3fes/mymod.toml");
 int volume = toml_int(doc, "sound.volume", 80);
 toml_close(doc);
 ```
@@ -31,7 +31,7 @@ toml_close(doc);
 | `toml_int(doc, key, fallback)` | A whole number |
 | `toml_bool(doc, key, fallback)` | 1 or 0 |
 | `toml_str(doc, key, fallback)` | Text, valid until `toml_close` |
-| `toml_float(doc, key, fallback_bits)` | The raw bits of a 32-bit float, as `p3_f2u` gives them, since the IOP has no FPU |
+| `toml_float(doc, key, fallback_bits)` | The raw bits of a 32-bit float, as `irxme_f2u` gives them, since the IOP has no FPU |
 | `toml_count(doc, key)` | The length of a list, or -1 |
 | `toml_has(doc, key)` | 1 when the key exists |
 | `toml_close(doc)` | Nothing. It frees the memory and logs settings that nobody read |
@@ -58,10 +58,10 @@ toml_close(doc);
 
 What the log says:
 
-    [p3toml] host:p3irx/mymod.toml: file not found, using defaults
-    [p3toml] host:p3irx/mymod.toml line 4: string is not closed, using defaults
-    [p3toml] host:p3irx/mymod.toml line 7: sound.volume must be a whole number, using the default
-    [p3toml] host:p3irx/mymod.toml line 9: volmue is not a known setting
+    [p3toml] host:irxme/p3fes/mymod.toml: file not found, using defaults
+    [p3toml] host:irxme/p3fes/mymod.toml line 4: string is not closed, using defaults
+    [p3toml] host:irxme/p3fes/mymod.toml line 7: sound.volume must be a whole number, using the default
+    [p3toml] host:irxme/p3fes/mymod.toml line 9: volmue is not a known setting
 
 ## Supported TOML
 
@@ -84,8 +84,8 @@ While a file is open it takes its own size plus 20 bytes per setting, table and 
 
     export PS2DEV=/path/to/ps2dev PS2SDK=$PS2DEV/ps2sdk
     export PATH=$PATH:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2SDK/bin
-    make P3IRX_SDK=/path/to/p3irx-sdk
-    make -C example P3IRX_SDK=/path/to/p3irx-sdk
+    make IRXME_SDK=/path/to/ps2-irx-me
+    make -C example IRXME_SDK=/path/to/ps2-irx-me
 
 The SDK path defaults to a folder next to this one. `example/` is a plugin that uses every function.
 
@@ -99,5 +99,6 @@ The SDK path defaults to a folder next to this one. `example/` is a plugin that 
 - `TestIrx.py` runs the built IRX and the example in the SDK's IOP simulator: missing, broken, binary, oversized and mistyped files, and no memory left.
 - `TestSave.py` checks saving on the PC: exact edits, refusals, unreadable and read-only files, no memory left, and a stop at each step of the write. It also compares 11109 random saves with Python's TOML reader.
 - In PCSX2 2.6.3 with the US disc, a script saved two settings through the flow utilities. The file kept its comments, and the values were still there after a restart.
+- With PS2-IRX-ME 0.9.0 in PCSX2, Enhanced BGM read its settings through it and a script saved two. Its own compiled code is the same as before the move, so it also still loads under p3irx.
 
 Not tested: real hardware.

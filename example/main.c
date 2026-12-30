@@ -6,7 +6,7 @@ IRX_ID("tomlexample", 1, 0);
 
 int _start(int argc, char *argv[])
 {
-	P3Toml *doc = toml_open("host:p3irx/example.toml");
+	P3Toml *doc = toml_open("host:irxme/p3fes/example.toml");
 	static char key[] = "tracks.list.0";
 	int i, count;
 	(void)argc; (void)argv;

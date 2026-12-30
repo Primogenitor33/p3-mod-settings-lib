@@ -1,5 +1,9 @@
 NAME      := tomlexample
-P3IRX_SDK ?= ../../p3irx-sdk
+IRXME_SDK ?= ../../ps2-irx-me
 P3TOML    ?= ..
 IOP_INCS  += -I$(P3TOML)/include
-include $(P3IRX_SDK)/mk/plugin.mk
+include $(IRXME_SDK)/mk/plugin.mk
+
+all: tomlexample.irx
+tomlexample.irx: $(IOP_BIN)
+	cp $< $@
