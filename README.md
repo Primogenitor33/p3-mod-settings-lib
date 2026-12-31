@@ -1,0 +1,133 @@
+# Mod Settings for Persona 3 FES
+
+Configure mods inside the game: open **Config** in the camp menu or the main menu and press **R1**. Every installed mod that supports it
+is listed there, each with its own page. Settings are kept for each playthrough.
+
+For [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me), US version (`SLUS-21621`). Works for `.irx` and `.ram` mods.
+
+## Install
+
+Put `modsettings.irx` into `irxme/p3fes` and add it to `plugins.txt`, below `p3toml.irx` (1.1 or later, by alexankitty):
+
+```
+p3toml.irx
+modsettings.irx
+```
+
+| Button | |
+|---|---|
+| R1 | From the game's Config to Mod Settings |
+| L1 | Back to the game's Config, from any page |
+| Up, Down | Choose |
+| Cross | Open a mod, switch a setting |
+| Left, Right | Change a setting |
+| Triangle | Back to the default |
+| Circle | One page back |
+
+## Add it to your mod
+
+A `.ram` plugin, or an `.irx` with an `ee` folder:
+
+```cpp
+#include "p3settings.hpp"
+
+static int speed = 1, loud = 1;
+static constexpr const char *speeds[] = { "Slow", "Normal", "Fast" };
+
+P3_SETTINGS("mymod", "My Mod", nullptr, nullptr,
+	p3s::choice("speed", "Walking speed", "How fast you walk.", speed, speeds, 1),
+	p3s::toggle("loud", "Loud steps", "Everybody hears you.", loud, 1));
+```
+
+Then just use the variables. The `1` at the end of each setting is its default, for a choice counted from 0. The four things in front are:
+
+1. the name in the TOML file, which you should never change
+2. the title in the game
+3. a function to call after a change, or `nullptr`
+4. a TOML file of your own with the defaults, or `nullptr`
+
+There is also `p3s::number(key, label, help, variable, default, min, max, step)`.
+
+An `.irx` without EE code uses `p3settings_irx.hpp`, the example is at its top.
+
+Your mod doesn't depend on this one. Without `modsettings.irx` the variables keep the values you gave them, so give them your defaults.
+
+## How a playthrough is recognized
+
+The game's saves are only read, never written to, and names don't matter.
+
+- **Journey 1, Journey 2, Answer 1 ...** The two parts of the game are counted separately, and so is every memory card.
+- Whenever the game has saved, the library notes a fingerprint of that save, made from all of its data, and the playthrough it belongs to.
+  It remembers one save for each slot: 16 of The Journey and 16 of The Answer for each card.
+- Whenever a save is loaded, its fingerprint tells the playthrough. If you save over a slot, it belongs to
+  the playthrough that saved there last, and the save that was there before is forgotten. The other saves of the old one keep their settings.
+- **New Game** starts a new playthrough with what you set in the main menu, also if you transfer data from the first Persona 3.
+- **New Game+** goes on in the same playthrough, with the same settings.
+- A save copied to another card starts with a copy of its settings there, as long as the original is still in its slot. From the next save on, the
+  two are independent.
+
+Changes are written right away, not when you save the game. In a new playthrough, or with a save that isn't linked yet, they
+are kept in memory until the next save.
+
+In the TOML file a toggle is `true` or `false`, a number is itself, and a choice is its place in the list, counted from 0.
+
+### In the main menu
+
+What you set there is for the next game you start: it begins with those settings, and they are written with its first save.
+
+- Loading a save with settings of its own uses those instead. A save that isn't linked yet keeps what you set in the main menu.
+- Leaving the list of saves, or choosing the other part of the game, changes nothing.
+- When you come back to the title screen from a game, everything is at its defaults again. What you set in a new game and never saved is gone.
+
+### Save Slots
+
+In the camp menu, the last entry on the page lists the 16 slots of the part you are playing, and the playthrough of each. A save is **not linked** if it
+was made before you installed this, or while the mod wasn't loaded. Choose it, then the playthrough it belongs to, and it uses those
+settings from then on. On a new card, save the game once first: until then there is no playthrough to choose. If you save without
+linking it first, it becomes a playthrough of its own.
+
+Only playthroughs that still have a slot are offered. If you link the last save of one to another by mistake, you can still take it back until you
+close the game. Its TOML file is never deleted. A save that you restore from a backup has to be linked again if its slot was saved over since.
+
+### What is on the memory card
+
+After the first save, the library makes one folder of its own on the card in slot 1. The console's Browser shows it as **Persona 3 FES Mod
+Data**, 19 KB. It holds an ID that tells this card from others, and its icon. It is written once, after the game is done with
+its save, and can't be copied in the Browser.
+
+The folder needs 24 KB of free space. With less, nothing is written to the card: the game saves as always, but the save can't be linked to its
+settings. Free some space and save again.
+
+If you delete the folder or format the card, the next save makes a new ID and the card counts as a new one: a save that is still known starts
+with a copy of its settings. A copy of a whole card image has the same ID, so both share their settings.
+
+| File in `irxme/p3fes/modsettings` | |
+|---|---|
+| `8995B785/journey1.toml`, `answer1.toml` ... | The settings of each playthrough, in a folder for each card |
+| `saves0.bin`, `saves1.bin` | Which slot belongs to which playthrough, for 64 full cards. Then the oldest links make room. Written in turn, so one is always whole |
+
+If you delete the `.bin` files, the TOML files stay, but your saves are no longer linked to them.
+
+PCSX2 save states bypass all this: the game doesn't load a save then. The settings are those that were in memory in the state.
+
+## Tested
+
+In PCSX2, with copies of memory cards: both parts of the game, the first save of a New Game, linking saves, saving over a slot, New Game+, a
+save copied to another card, swapping and removing cards while the game runs (also in the middle of linking), full and nearly full cards,
+folder memory cards, settings from the main menu in a New Game and with linked and unlinked saves, a full list of links, and the folder in
+the console's Browser. Transferring data from the first Persona 3 was tried with a renamed FES save, up to the choice of difficulty.
+
+Not tested: a real PS2, and many mods at once.
+
+## Build
+
+With the toolchain of PS2-IRX-ME, in its folder:
+
+```bash
+./irxme plugin PATH/modsettings --game p3fes
+./irxme plugin PATH/example --game p3fes
+```
+
+## License
+
+[GPL-3.0](LICENSE)

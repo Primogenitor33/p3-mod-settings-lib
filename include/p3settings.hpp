@@ -1,0 +1,52 @@
+// Mod Settings for Persona 3 FES: lets a mod be configured in the game, under Config in the camp menu and the main menu.
+// For code on the EE: a .ram plugin, or the ee folder of an .irx. For an .irx without one: p3settings_irx.hpp.
+//
+//   static int speed = 1, loud = 1;
+//   static constexpr const char *speeds[] = { "Slow", "Normal", "Fast" };
+//   P3_SETTINGS("mymod", "My Mod", nullptr, nullptr,
+//       p3s::choice("speed", "Walking speed", "How fast you walk.", speed, speeds, 1),
+//       p3s::toggle("loud", "Loud steps", "Everybody hears you.", loud, 1));
+//
+// The last number is the default: the same as the value of the variable. A choice counts from 0.
+// That is all: use the variables. They hold your defaults until the player changes something or loads a game, then what
+// was chosen in that playthrough. modsettings.irx finds the list by itself. Without it the variables keep their defaults.
+#pragma once
+
+namespace p3s {
+enum Kind : int { TOGGLE, NUMBER, CHOICE };
+struct Option {
+	const char *key;                // in the TOML file: letters, digits, _ and -
+	const char *label, *help;
+	int kind;
+	int *value;
+	int otherwise, min, max, step;  // otherwise: the default
+	const char *const *names;       // of a CHOICE
+};
+constexpr unsigned MARK_1 = 0x53443350, MARK_2 = 0x31475453, VERSION = 1;
+struct Mod {
+	unsigned mark_1, mark_2;
+	const Mod *self;                // tells the real thing from a copy of it
+	unsigned version;
+	const char *id, *title;         // id: the table in the TOML file, never change it
+	const char *file;               // your own TOML file in irxme/p3fes with the defaults, or nullptr. Keys as in "file_table.key"
+	const char *file_table;         // the table in it, or nullptr for none
+	const Option *options;
+	int count;
+	void (*changed)();              // called in the game's thread after values changed, or nullptr
+};
+
+constexpr Option toggle(const char *key, const char *label, const char *help, int &value, int otherwise = 0)
+{ return { key, label, help, TOGGLE, &value, otherwise, 0, 1, 1, nullptr }; }
+constexpr Option number(const char *key, const char *label, const char *help, int &value, int otherwise, int min, int max, int step = 1)
+{ return { key, label, help, NUMBER, &value, otherwise, min, max, step, nullptr }; }
+template <int N> constexpr Option choice(const char *key, const char *label, const char *help, int &value, const char *const (&names)[N], int otherwise = 0)
+{ return { key, label, help, CHOICE, &value, otherwise, 0, N - 1, 1, names }; }
+}
+
+// P3_SETTINGS(id, title, changed, file, options...)
+#define P3_SETTINGS(id, title, changed, file, ...) P3_SETTINGS_TABLE(id, title, changed, file, nullptr, __VA_ARGS__)
+#define P3_SETTINGS_TABLE(id, title, changed, file, table, ...) \
+	static constinit p3s::Option p3_settings_options[] = { __VA_ARGS__ }; \
+	extern "C" { extern p3s::Mod p3_settings_mod; \
+	__attribute__((used, externally_visible, aligned(16))) constinit p3s::Mod p3_settings_mod = { p3s::MARK_1, p3s::MARK_2, &p3_settings_mod, p3s::VERSION, id, title, file, table, \
+		p3_settings_options, sizeof(p3_settings_options) / sizeof(p3s::Option), changed }; }
