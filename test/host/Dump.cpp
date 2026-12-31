@@ -1,7 +1,7 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include "../../toml.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "../../p3toml/toml.hpp"
 
 static void put_text(const char *text)
 {
@@ -28,10 +28,10 @@ static void dump(const char *path)
 	FILE *f = fopen(path, "rb");
 	size = fread(file, 1, sizeof(file), f);
 	fclose(f);
-	text = malloc(size + 1);
+	text = static_cast<char *>(malloc(size + 1));
 	memcpy(text, file, size);
 	doc.max = toml_node_limit(text, size);
-	doc.nodes = malloc(doc.max * sizeof(TomlNode));
+	doc.nodes = static_cast<TomlNode *>(malloc(doc.max * sizeof(TomlNode)));
 	bad = toml_parse(&doc, text, size) < 0;
 	if (bad) printf("ERROR %d %s\n", doc.line, doc.error);
 	for (i = 1; !bad && i < doc.count; i++) {

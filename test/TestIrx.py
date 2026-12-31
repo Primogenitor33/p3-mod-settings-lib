@@ -3,7 +3,8 @@ import argparse, importlib.util, os, shutil, sys, tempfile
 Here = os.path.dirname(os.path.abspath(__file__))
 Root = os.path.dirname(Here)
 Options = argparse.ArgumentParser(description='Runs p3toml.irx and the example on the IOP of the SDK simulator.')
-Options.add_argument('--sdk', default=f'{Root}/../ps2-irx-me')
+Options.add_argument('--sdk', required=True, help='PS2-IRX-ME at commit caa2a6f, after make: the last one with the Python simulator')
+Options.add_argument('--build', default=f'{Root}/build', help='folder with p3toml.irx and tomlexample.irx')
 Args = Options.parse_args()
 Spec = importlib.util.spec_from_file_location('sim', f'{Args.sdk}/test/sim.py')
 Sim = importlib.util.module_from_spec(Spec)
@@ -40,7 +41,7 @@ class Iop(Sim.Machine):
 def Run(Data, Full=0):
     with tempfile.TemporaryDirectory() as Host:
         os.makedirs(f'{Host}/irxme/p3fes')
-        for File in (f'{Root}/p3toml.irx', f'{Root}/example/tomlexample.irx'): shutil.copy(File, f'{Host}/irxme/p3fes')
+        for File in (f'{Args.build}/p3toml.irx', f'{Args.build}/tomlexample.irx'): shutil.copy(File, f'{Host}/irxme/p3fes')
         if Data is not None: open(f'{Host}/irxme/p3fes/example.toml', 'wb').write(Data)
         New = Iop(Host, Full)
         Stays, Leaves = New.Load('p3toml.irx'), New.Load('tomlexample.irx')
@@ -55,7 +56,7 @@ def Check(Name, Data, Want, Full=0):
 
 Path = '[p3toml] host:irxme/p3fes/example.toml'
 Defaults = ['[example] name nobody', '[example] enabled 0', '[example] volume 50', '[example] address 0', '[example] speed bits 3f800000', '[example] has loop 0', '[example] list has -1']
-Sample = open(f'{Root}/example/example.toml', 'rb').read()
+Sample = open(f'{Root}/example/tomlexample/example.toml', 'rb').read()
 Check('sample file', Sample, ['[example] name night drive', '[example] enabled 1', '[example] volume 80', '[example] address 5d4014', '[example] speed bits 3fa00000', '[example] list has 3', '[example] item 1000', '[example] item 1001', '[example] item 2005'])
 Check('sample file with Windows line ends', Sample.replace(b'\n', b'\r\n'), ['[example] volume 80', '[example] item 2005'])
 Check('file is missing', None, [Path + ': file not found, using defaults', *Defaults])

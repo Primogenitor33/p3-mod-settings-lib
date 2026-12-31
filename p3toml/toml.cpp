@@ -1,7 +1,7 @@
-#include "toml.h"
+#include "toml.hpp"
 
-#define MAX_NODES 0x7fff
-#define MAX_LINES 0xffff
+constexpr int MAX_NODES = 0x7fff;
+constexpr int MAX_LINES = 0xffff;
 
 static int fail(P3Toml *doc, const char *error)
 {

@@ -10,17 +10,11 @@ In an Aemulus package, put it next to your plugin.
 
 ## Use it in a plugin
 
-Add `-I/path/to/p3irx-toml/include` to `IOP_INCS`, and list the functions you call in `imports.lst`:
+Include the header, after `irxme.hpp`:
 
-    #include <p3toml.h>
+```cpp
+#include "../../p3irx-toml/include/p3toml.hpp"
 
-    p3toml_IMPORTS_start
-    I_toml_open
-    I_toml_close
-    I_toml_int
-    p3toml_IMPORTS_end
-
-```c
 P3Toml *doc = toml_open("host:irxme/p3fes/mymod.toml");
 int volume = toml_int(doc, "sound.volume", 80);
 toml_close(doc);
@@ -35,7 +29,7 @@ toml_close(doc);
 | `toml_float(doc, key, fallback_bits)` | The bits of a 32-bit float |
 | `toml_count(doc, key)` | The length of a list, or -1 |
 | `toml_has(doc, key)` | 1 when the key exists |
-| `toml_type(doc, key)` | The kind of the setting, see `p3toml.h` |
+| `toml_type(doc, key)` | The kind of the setting, see `p3toml.hpp` |
 | `toml_close(doc)` | Frees the memory and logs settings that nobody read |
 | `toml_free(doc)` | Frees the memory |
 | `toml_save_int`, `toml_save_bool`, `toml_save_float` `(path, key, value)` | 1 when saved, else 0 |
@@ -57,13 +51,11 @@ Not supported: multi-line strings, dates, `inf`, `nan`, lists in lists, inline t
 
 ## Build
 
-You need [the toolchain](https://github.com/Primogenitor33/ps2-irx-me/blob/caa2a6f/docs/TOOLCHAIN.md) and PS2-IRX-ME at commit `caa2a6f`, the last one with the C SDK.
+You need [the toolchain](https://github.com/Primogenitor33/ps2-irx-me/blob/main/docs/TOOLCHAIN.md) and PS2-IRX-ME.
 
     git clone https://github.com/Primogenitor33/ps2-irx-me ../ps2-irx-me
-    git -C ../ps2-irx-me checkout caa2a6f
-    make
-
-`IRXME_SDK=` sets another folder.
+    (cd ../ps2-irx-me && g++ -std=c++23 -O2 -Iinclude -Igames -o irxme tools/*.cpp games/games.cpp)
+    ../ps2-irx-me/irxme plugin p3toml --game p3fes --out build
 
 ## Credits
 

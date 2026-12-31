@@ -1,16 +1,15 @@
-#include <setjmp.h>
-#include <stdarg.h>
-#include <stdlib.h>
-#include <string.h>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#define P3TOML_NO_IMPORTS
+#include <irxme.hpp>
 #include <sysmem.h>
-#include <ioman.h>
-#include <irx.h>
-#include <loadcore.h>
-#include <p3toml.h>
+#include "../../include/p3toml.hpp"
 #undef printf
-#include <stdio.h>
-#include <stdlib.h>
 
+extern "C" {
 enum { FAIL_STOP, FAIL_ERROR };
 #define FILES 4
 static struct { char name[64], data[0x10000]; int size, used, locked; } files[FILES];
@@ -18,7 +17,7 @@ static struct { int file, at, flags; } slots[8];
 static jmp_buf stop;
 static char out[0x4000];
 static int budget = -1, mode, live, alloc_left = -1;
-struct irx_export_table _exp_p3toml;
+irx_export_table p3toml_exports;
 
 static int spend(void)
 {
@@ -36,7 +35,7 @@ static int find(const char *name)
 	return -1;
 }
 
-int RegisterLibraryEntries(struct irx_export_table *table) { (void)table; return 0; }
+int RegisterLibraryEntries(irx_export_table *table) { (void)table; return 0; }
 
 void *AllocSysMemory(int where, int size, void *at)
 {
@@ -85,7 +84,7 @@ int iop_write(int fd, void *from, int size)
 	int i;
 	for (i = 0; i < size && i < 900; i++) {
 		if (!spend()) return i ? i : -5;
-		files[slots[fd].file].data[slots[fd].at++] = ((char *)from)[i];
+		files[slots[fd].file].data[slots[fd].at++] = static_cast<char *>(from)[i];
 		files[slots[fd].file].size = slots[fd].at;
 	}
 	return i;
@@ -153,4 +152,5 @@ int Open(const char *path, const char *key, int *value)
 	*value = type == TOML_INT ? toml_int(doc, key, 0) : type == TOML_BOOL ? toml_bool(doc, key, 0) : type == TOML_FLOAT ? (int)toml_float(doc, key, 0) : 0;
 	toml_free(doc);
 	return type;
+}
 }

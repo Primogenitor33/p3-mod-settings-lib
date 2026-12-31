@@ -15,8 +15,8 @@ Failed = 0
 
 def Build():
     Out = os.path.join(tempfile.mkdtemp(), 'save.so')
-    Sources = [f'{Root}/{Name}.c' for Name in ('main', 'file', 'save', 'toml')] + [f'{Here}/host/Files.c']
-    subprocess.run(['gcc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror', '-Wno-clobbered', '-g', '-fsigned-char', '-fno-builtin', '-D_start=plugin_start', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', f'-I{Here}/host', f'-I{Root}/include', f'-I{Root}', *Sources, '-o', Out], check=True)
+    Sources = [f'{Root}/p3toml/{Name}.cpp' for Name in ('main', 'file', 'save', 'toml')] + [f'{Here}/host/Files.cpp']
+    subprocess.run(['g++', '-std=c++23', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror', '-Wno-clobbered', '-g', '-fsigned-char', '-fno-builtin', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', f'-I{Here}/host', *Sources, '-o', Out], check=True)
     Tool = ctypes.CDLL(Out)
     Tool.FsLog.restype = ctypes.c_char_p
     return Tool

@@ -1,11 +1,11 @@
-#ifndef TOML_H
-#define TOML_H
-#include <p3toml.h>
+#pragma once
+#define P3TOML_NO_IMPORTS
+#include "../include/p3toml.hpp"
 
 enum { NODE_TABLE, NODE_ARRAY, NODE_STRING, NODE_INT, NODE_BOOL, NODE_FLOAT };
 enum { NODE_DEFINED = 1, NODE_DOTTED = 2, NODE_USED = 4 };
 
-typedef struct TomlNode {
+struct TomlNode {
 	char *name;
 	union { int number; const char *text; } value;
 	short parent;
@@ -15,7 +15,7 @@ typedef struct TomlNode {
 	u8 flags;
 	unsigned short from;
 	unsigned short to;
-} TomlNode;
+};
 
 struct P3Toml {
 	const char *path;
@@ -35,4 +35,3 @@ int toml_find(P3Toml *doc, const char *key);
 int toml_child(P3Toml *doc, int parent, const char *name, int len);
 int toml_format_int(char *out, int value);
 int toml_format_float(char *out, u32 bits);
-#endif

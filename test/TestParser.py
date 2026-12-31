@@ -20,7 +20,7 @@ Unsupported = [
 
 def Build():
     Out = os.path.join(tempfile.mkdtemp(), 'dump')
-    subprocess.run(['gcc', '-Wall', '-Wextra', '-Werror', '-g', '-fsigned-char', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', f'-I{Here}/host', f'-I{Root}/include', f'{Root}/toml.c', f'{Here}/host/Dump.c', '-o', Out], check=True)
+    subprocess.run(['g++', '-std=c++23', '-Wall', '-Wextra', '-Werror', '-g', '-fsigned-char', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', f'-I{Here}/host', f'{Root}/p3toml/toml.cpp', f'{Here}/host/Dump.cpp', '-o', Out], check=True)
     return Out
 
 def Flatten(Value, Key, Out):
