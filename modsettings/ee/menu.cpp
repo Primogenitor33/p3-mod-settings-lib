@@ -427,9 +427,9 @@ static const char *help()
 	static char s[40];
 	switch (view) {
 	case MOD_LIST:
-		if (main_menu) return "A new game begins with these settings.";
 		if (link.trouble == NO_CARD_FOLDER) return "The memory card could not be set up.";
 		if (link.trouble) return "The settings could not be saved.";
+		if (main_menu) return "A new game begins with these settings.";
 		if (!link.playthrough) return "Not linked yet: kept from your next save on.";
 		add_playthrough(add(s, "You are playing "), link.playthrough);
 		return s;

@@ -26,7 +26,7 @@ struct TomlLibrary {
 	int (*integer)(P3Toml *, const char *key, int otherwise);
 	int (*boolean)(P3Toml *, const char *key, int otherwise);
 	void *others[4];
-	int (*save_integer)(const char *path, const char *key, int value);        // since version 1.1
+	int (*save_integer)(const char *path, const char *key, int value);        // since version 1.1, 1: saved, 0: not
 	int (*save_boolean)(const char *path, const char *key, int value);
 };
 static const TomlLibrary *toml;
@@ -300,7 +300,7 @@ static bool change_own(const Mod &m, int i, const Option &o)
 	if (f < 0) f = open(FOLDER OWN_FILE, O_WRONLY | O_CREAT);
 	if (f < 0) return false;
 	close(f);
-	return read_string(key, o.key, 48) > 0 && toml->save_integer(FOLDER OWN_FILE, key, value) >= 0;
+	return read_string(key, o.key, 48) > 0 && toml->save_integer(FOLDER OWN_FILE, key, value) > 0;
 }
 
 static void told(Context &)
@@ -338,7 +338,7 @@ static void told(Context &)
 		if (own(m)) { good = change_own(m, LINKED(option), o); break; }
 		if (!playthrough) break;                               // kept in memory until the first save
 		good = full_key(m.id, o.key);
-		if (good) good = (o.kind == p3s::TOGGLE ? toml->save_boolean : toml->save_integer)(settings_file(home, playthrough), key, get<int>(o.value)) >= 0;
+		if (good) good = (o.kind == p3s::TOGGLE ? toml->save_boolean : toml->save_integer)(settings_file(home, playthrough), key, get<int>(o.value)) > 0;
 		break;
 	}
 	}
