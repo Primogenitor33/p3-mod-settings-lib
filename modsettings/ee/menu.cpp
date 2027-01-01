@@ -443,9 +443,7 @@ static void page(u32 screen, u32 now, u32 again)
 	if (now & L1) { sound(BACK); open = false; return; }        // back to the game's Config from anywhere
 	if (now & CIRCLE) {
 		sound(BACK);
-		if (view == MOD_LIST) open = false;
-		else if (view == OWNERS) view = SAVE_SLOTS;             // on the same slot
-		else go(MOD_LIST);
+		view = view == OWNERS ? SAVE_SLOTS : MOD_LIST;          // on the row you came from
 		return;
 	}
 	int &here = at[view], &first = top[view];
@@ -475,7 +473,7 @@ static void page(u32 screen, u32 now, u32 again)
 	tabs(true);
 	if (const u32 prompts = IRXME_VARIABLE(u32, PROMPTS)) {
 		draw_sprite(0, prompts, PROMPT_OK, 0, 494, 415, 1);
-		draw_sprite(0, prompts, PROMPT_BACK, 0, 562, 415, 1);
+		draw_sprite(0, prompts, PROMPT_BACK, 0, 561, 415, 1);
 	}
 	if (!no_card) text(LEFT_EDGE, 348, DARK, help());
 }
@@ -488,6 +486,7 @@ static int config(u32 task, int (*original)(u32), bool in_main_menu)
 	if (IRXME_VARIABLE(int, screen) != 8) { open = false; return original(task); }
 	main_menu = in_main_menu;
 	if (!open && button(PRESSED) & R1) { open = true; go(MOD_LIST); sound(OK); page(screen, 0, 0); return 0; }
+	if (open && view == MOD_LIST && button(PRESSED) & CIRCLE && !(button(PRESSED) & L1)) open = false;      // the game closes its Config itself
 	if (open) { page(screen, button(PRESSED) | button(STICK), button(REPEATED) | button(STICK_REPEATED)); return 0; }
 	const int r = original(task);
 	tabs(false);

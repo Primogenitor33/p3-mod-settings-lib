@@ -23,7 +23,7 @@ modsettings.irx
 | Cross | Open a mod, switch a setting |
 | Left, Right | Change a setting |
 | Triangle | Back to the default |
-| Circle | One page back |
+| Circle | One page back. From the list of mods it closes Config |
 
 ## Add it to your mod
 
