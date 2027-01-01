@@ -3,6 +3,7 @@
 //
 //   irxme/p3fes/modsettings/1A2B3C4D/journey1.toml   the settings of a playthrough on the memory card with this ID, through p3toml.irx
 //   irxme/p3fes/modsettings/saves0.bin               which save belongs to which playthrough, two copies in turn
+//   irxme/p3fes/modsettings.toml                     our own settings, the same everywhere
 //
 // plugins.txt:   p3toml.irx, then modsettings.irx, anywhere: mods are looked for when all plugins are loaded
 #include <irxme.hpp>
@@ -199,6 +200,7 @@ static bool full_key(u32 table, u32 name)
 	return read_string(key + n, name, 48) > 0;
 }
 static int fit(const Option &o, int v) { return v < o.min ? o.min : v > o.max ? o.max : v; }
+static bool own(const Mod &m) { return m.self == LINKED(own_address); }
 template <class F> static void each(F f)
 {
 	const int mods = LINKED(count);
@@ -229,6 +231,7 @@ static bool write_tables(int f, P3Toml *old)
 	static int file; static P3Toml *have; static bool good, skip;
 	file = f; have = old; good = true;
 	each([](int, const Mod &m, int j, const Option &o) {
+		if (own(m)) return;
 		if (!full_key(m.id, o.key)) { good = false; return; }
 		const char *name = key; while (*name != '.') name++;
 		const int length = name - key;
@@ -265,7 +268,7 @@ static bool apply(u32 card, u32 number, bool add)
 	t = toml->open(settings_file(card, number));
 	missing = 0;
 	each([](int, const Mod &m, int j, const Option &o) {
-		if (!full_key(m.id, o.key)) return;
+		if (own(m) || !full_key(m.id, o.key)) return;
 		if (t && toml->has(t, key)) put(o.value, look(t, o, o.otherwise)); else if (!j) missing++;
 	});
 	bool good = true;
@@ -286,6 +289,18 @@ static u32 begin(u32 card, u32 of, bool &good)
 	for (int f; number++, (f = open(settings_file(card, number), O_RDONLY)) >= 0; ) close(f);
 	good &= create(card, number);
 	return number;
+}
+
+// Our own settings: the value becomes the default, which every game begins with.
+static bool change_own(const Mod &m, int i, const Option &o)
+{
+	const int value = get<int>(o.value);
+	put(m.options + i * sizeof(Option) + __builtin_offsetof(Option, otherwise), value);
+	int f = open(FOLDER OWN_FILE, O_RDONLY);
+	if (f < 0) f = open(FOLDER OWN_FILE, O_WRONLY | O_CREAT);
+	if (f < 0) return false;
+	close(f);
+	return read_string(key, o.key, 48) > 0 && toml->save_integer(FOLDER OWN_FILE, key, value) >= 0;
 }
 
 static void told(Context &)
@@ -318,9 +333,10 @@ static void told(Context &)
 		if (now.mark_1 == last_1 && now.mark_2 == last_2 && good) { playthrough = now.playthrough; home = now.card; good = apply(home, playthrough, true); }
 		break;
 	case CHANGED: {
-		if (!playthrough) break;                               // kept in memory until the first save
 		const Mod m = get<Mod>(get<u32>(LINK + __builtin_offsetof(Link, mods) + 4 * LINKED(mod)));
 		const Option o = get<Option>(m.options + LINKED(option) * sizeof(Option));
+		if (own(m)) { good = change_own(m, LINKED(option), o); break; }
+		if (!playthrough) break;                               // kept in memory until the first save
 		good = full_key(m.id, o.key);
 		if (good) good = (o.kind == p3s::TOGGLE ? toml->save_boolean : toml->save_integer)(settings_file(home, playthrough), key, get<int>(o.value)) >= 0;
 		break;

@@ -24,6 +24,10 @@ modsettings.irx
 | Triangle | Back to the default |
 | Circle | One page back |
 
+For other controllers, choose **Mod Settings** in the list, then **Button names**: PlayStation shows L1 and R1, Xbox LB and RB, Switch L and R.
+This only changes the two names at the top of Config. It is the same for all playthroughs and cards, and is kept in `irxme/p3fes/modsettings.toml`
+(`buttons = 0`, `1` or `2`).
+
 ## Add it to your mod
 
 A `.ram` plugin, or an `.irx` with an `ee` folder:
@@ -134,7 +138,7 @@ PCSX2 save states bypass all this: the game doesn't load a save then. The settin
 In PCSX2, with copies of memory cards: both parts of the game, the first save of a New Game, linking saves, saving over a slot, New Game+, a
 save copied to another card, swapping and removing cards while the game runs (also in the middle of linking), full and nearly full cards,
 folder memory cards, settings from the main menu in a New Game and with linked and unlinked saves, a full list of links, hidden settings
-of a `.ram` and an `.irx` mod, and the folder in
+of a `.ram` and an `.irx` mod, the three kinds of button names, and the folder in
 the console's Browser. Transferring data from the first Persona 3 was tried with a renamed FES save, up to the choice of difficulty.
 
 Not tested: a real PS2, and many mods at once.

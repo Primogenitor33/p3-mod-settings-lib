@@ -5,7 +5,7 @@
 #include "../link.hpp"
 using namespace p3s;
 
-IRXME_EE_ADDRESS(0x00A54000)
+IRXME_EE_ADDRESS(0x00A50000)
 
 IRXME_SHARED(Link, link);
 // main.cpp hooks this: link.event says what happened. When it returns, the values are in place.
@@ -47,6 +47,13 @@ static u32 part() { return IRXME_VARIABLE(int, PART) == 1 ? ANSWER : 0; }
 SMALL static void sound(int which) { play_sound(0, 0, 0, which); }
 
 // ---- mods ------------------------------------------------------------------------------------
+// Our own settings are in the list like those of any mod.
+enum { PLAYSTATION, XBOX, SWITCH };
+static int buttons = PLAYSTATION;
+static constexpr const char *button_names[] = { "PlayStation", "Xbox", "Switch" };      // L1 and R1, LB and RB, L and R
+P3_SETTINGS("modsettings", "Mod Settings", nullptr, OWN_FILE,
+	p3s::choice("buttons", "Button names", "L1 and R1, LB and RB, or L and R.", buttons, button_names))
+
 // Every plugin's memory is in this range. A mod's table is found by its marks and by knowing its own address.
 IRXME_EXPORT int find_mods(u32 from, u32 to)
 {
@@ -57,6 +64,7 @@ IRXME_EXPORT int find_mods(u32 from, u32 to)
 		link.mods[n++] = at;
 	}
 	link.count = n;
+	link.own_address = reinterpret_cast<u32>(&p3_settings_mod);
 	return n;
 }
 static const Mod &mod(int i) { return *reinterpret_cast<const Mod *>(link.mods[i]); }
@@ -183,42 +191,50 @@ static int mod_at(int row) { int i = 0; while (!options_shown(mod(i)) || row--) 
 
 static void text(int x, int y, int style, const char *s) { if (s) draw_text(x, y, 1.0f, 0xFFFFFFFF, style, 1, s, 0, 120); }
 // Both pages have the same two tabs at the top, shaped as in the Velvet Room: a bar with a point at its outer end, the
-// button inside it. The one you are in is dark. L1 and R1 are shaped as in the Persona Compendium, a little heavier. Its
-// pictures aren't loaded in the camp menu, so all of it is drawn from shapes with slanted sides, soft at the edges.
+// button inside it. The one you are in is dark. L1 and R1 are shaped as in the Persona Compendium, a little heavier, and the
+// B of LB and RB is made to match. Its pictures aren't loaded in the camp menu, so all of it is drawn from shapes with
+// slanted sides, soft at the edges.
 struct Part { short x, w; u8 y, h; signed char left, right; };       // x, w and how far each side moves with a line: in 1/32
 enum { ABOVE = 64, BELOW = 128 };                             // with h: its first or last line is faint
-constexpr Part moved(int x, int y, Part p) { return { (short)(p.x + x), p.w, (u8)(p.y + y), p.h, p.left, p.right }; }
-constexpr int LETTERS = 39, L_AT = 84 * 32, ONE_AT = 115 * 32 + 22, R_AT = 509 * 32, OTHER_ONE_AT = 548 * 32;
-#define ONE(at) moved(at, LETTERS, { 10, 288, 0, 18 | ABOVE | BELOW, -10, -11 }), moved(at, LETTERS, { -64, 200, 2, 3, -80, 0 }), \
-		moved(at, LETTERS, { -264, 340, 5, 4 | BELOW, -8, -20 })
-static void tabs(bool mods)
+static void draw(const Part *p, int n, int x, int top, u32 color, float z)
 {
-	constexpr int TABS = 4, LEFT_TAB = 2;
-	static constexpr Part parts[] = {
-		{ 65 * 32 + 16, 231 * 32 - 16, 32, 16, -32, 0 }, { 50 * 32 + 16, 246 * 32 - 16, 48, 16, 32, 0 },
-		{ 344 * 32, 231 * 32 - 16, 32, 16, 0, 32 }, { 344 * 32, 246 * 32 - 16, 48, 16, 0, -32 },
-		{ 2502, 34, 40, 9, -47, 0 }, { 2139, 397, 49, 8, 47, 0 }, { 18016, 34, 40, 9, 0, 47 }, { 18016, 397, 49, 8, 0, -47 },     // arrows
-		moved(L_AT, LETTERS, { 187, 288, 0, 17 | ABOVE, -11, -11 }), moved(L_AT, LETTERS, { 66, 600, 11, 7 | ABOVE | BELOW, -11, -8 }),
-		ONE(ONE_AT), ONE(OTHER_ONE_AT),
-		moved(R_AT, LETTERS, { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }), moved(R_AT, LETTERS, { 300, 440, 0, 5 | ABOVE, 0, 37 }),
-		moved(R_AT, LETTERS, { 605, 300, 5, 3, -5, 0 }), moved(R_AT, LETTERS, { 300, 605, 7, 5 | ABOVE, 0, -38 }),
-		moved(R_AT, LETTERS, { 350, 330, 12, 6 | BELOW, 27, 31 }) };
-	for (auto &p : parts) {
-		const int n = &p - parts, last = (p.h & 63) - 1;
-		const u32 color = n >= TABS ? 0xFFFFFFFF : (n < LEFT_TAB) == mods ? OTHER_TAB : BAR;
-		const float z = n >= TABS ? 1 : 20;
-		int left = p.x, right = p.x + p.w;
-		for (int i = 0; i <= last; i++, left += p.left, right += p.right) {
-			const int from = left >> 5, wide = (right >> 5) - from, y = p.y + i;
-			const bool faint = (!i && p.h & ABOVE) || (i == last && p.h & BELOW);
+	for (; n--; p++) {
+		const int last = (p->h & 63) - 1;
+		int left = x + p->x, right = left + p->w;
+		for (int i = 0; i <= last; i++, left += p->left, right += p->right) {
+			const int from = left >> 5, wide = (right >> 5) - from, y = top + p->y + i;
+			const bool faint = (!i && p->h & ABOVE) || (i == last && p->h & BELOW);
 			draw_box(faint ? 0xFFFFFF50 : color, z, from + 1, y, wide - 1, 1);
 			if (faint) continue;
 			draw_box(color - (left & 31) * 8, z, from, y, 1, 1);           // the last byte is how solid it is
 			draw_box(color - 255 + (right & 31) * 8, z, from + wide, y, 1, 1);
 		}
 	}
-	text(143, 30, LIGHT, "Game Config");
-	text(361, 30, LIGHT, "Mod Settings");
+}
+template <int N> static void draw(const Part (&parts)[N], int x, int y, u32 color = 0xFFFFFFFF, float z = 1) { draw(parts, N, x * 32, y, color, z); }
+static void tabs(bool mods)
+{
+	static constexpr Part left_tab[] = { { 65 * 32 + 16, 231 * 32 - 16, 0, 16, -32, 0 }, { 50 * 32 + 16, 246 * 32 - 16, 16, 16, 32, 0 } };
+	static constexpr Part right_tab[] = { { 344 * 32, 231 * 32 - 16, 0, 16, 0, 32 }, { 344 * 32, 246 * 32 - 16, 16, 16, 0, -32 } };
+	static constexpr Part arrows[] = { { 2502, 34, 0, 9, -47, 0 }, { 2139, 397, 9, 8, 47, 0 }, { 18016, 34, 0, 9, 0, 47 }, { 18016, 397, 9, 8, 0, -47 } };
+	static constexpr Part l[] = { { 187, 288, 0, 17 | ABOVE, -11, -11 }, { 66, 600, 11, 7 | ABOVE | BELOW, -11, -8 } };
+	static constexpr Part r[] = { { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }, { 300, 440, 0, 5 | ABOVE, 0, 37 }, { 605, 300, 5, 3, -5, 0 },
+		{ 300, 605, 7, 5 | ABOVE, 0, -38 }, { 350, 330, 12, 6 | BELOW, 27, 31 } };
+	static constexpr Part one[] = { { 32, 288, 0, 18 | ABOVE | BELOW, -10, -11 }, { -42, 200, 2, 3, -80, 0 }, { -242, 340, 5, 4 | BELOW, -8, -20 } };
+	static constexpr Part b[] = { { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }, { 300, 440, 0, 5 | ABOVE, 0, 37 }, { 605, 300, 5, 2, -5, 0 },
+		{ 300, 600, 7, 2, 0, -25 }, { 300, 550, 9, 2, 0, 18 }, { 565, 310, 11, 3, -6, 0 }, { 250, 625, 14, 4 | BELOW, 0, -40 } };
+	constexpr int LETTERS = 39;
+	draw(left_tab, 0, 32, mods ? OTHER_TAB : BAR, 20);
+	draw(right_tab, 0, 32, mods ? BAR : OTHER_TAB, 20);
+	draw(arrows, 0, 40);
+	static constexpr short places[][4] = { { 84, 115, 509, 548 }, { 84, 105, 503, 531 }, { 97, 0, 516, 0 } };       // L, 1 or B, R, 1 or B
+	const short *at = places[buttons];
+	draw(l, at[0], LETTERS);
+	draw(r, at[2], LETTERS);
+	for (int i = 1; i < 4 && at[i]; i += 2) if (buttons == XBOX) draw(b, at[i], LETTERS); else draw(one, at[i], LETTERS);
+	const int room = buttons == XBOX ? 6 : 0;                  // the widest names
+	text(143 + room, 30, LIGHT, "Game Config");
+	text(361 - room, 30, LIGHT, "Mod Settings");
 }
 // The big title at the left, as the game's own "CONFIG": blue behind, dark in front, turned to read upwards. There is no
 // "MOD SETTINGS" in the System menu's sheet, so it is put together from the letters of its other titles.
@@ -399,7 +415,7 @@ static const char *heading()
 {
 	static char s[32];
 	switch (view) {
-	case MOD_LIST: return mods_shown() ? "Choose a mod" : "No installed mod has settings here.";
+	case MOD_LIST: return "Choose a mod";
 	case ONE_MOD: return mod(inside).title;
 	case SAVE_SLOTS: return link.part ? "Save Slots of The Answer" : "Save Slots of The Journey";
 	}
