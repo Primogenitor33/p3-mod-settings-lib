@@ -294,7 +294,7 @@ static bool save_global(const Mod &m, const Option &o)
 		good = good && write_tables(EVERYWHERE, f, t);
 		if (f >= 0) good = close(f) >= 0 && good;
 	}
-	if (t) toml_close(t);
+	toml_free(t);                                              // not toml_close: that logs every setting nobody read, and here that is all of them
 	return known ? save(0, EVERYWHERE, m, o) : good;
 }
 // A new playthrough on this card, with the values that are in memory. Its number was never used before: one without a
