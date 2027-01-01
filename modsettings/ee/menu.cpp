@@ -56,19 +56,21 @@ IRXME_EXPORT int find_mods(u32 from, u32 to)
 		const Buttons *b = reinterpret_cast<const Buttons *>(at);
 		if (b->self == b && b->mark_1 == MARK_1 && b->mark_2 == MARK_BUTTONS && b->version == VERSION) draw_button = b->draw;
 		const Mod *m = reinterpret_cast<const Mod *>(at);
-		if (m->self != m || m->mark_1 != MARK_1 || m->mark_2 != MARK_2 || m->version != VERSION || m->count <= 0 || n == MODS) continue;
+		if (m->self != m || m->mark_1 != MARK_1 || m->mark_2 != MARK_2 || (m->version & ~GLOBAL) != VERSION || m->count <= 0 || n == MODS) continue;
 		link.mods[n++] = at;
 	}
 	link.count = n;
 	return n;
 }
 static const Mod &mod(int i) { return *reinterpret_cast<const Mod *>(link.mods[i]); }
+static bool global(int i) { return mod(i).version & GLOBAL; }
 // Hidden settings are changed by their mods. Their step is the value that is in the file.
 enum Action { LOOK, WRITE, KEEP };                            // KEEP: the file and the memory are the same now
 static u32 hidden_changes(Action what)                       // 0: none
 {
 	u32 sum = 0;
 	for (int i = 0; i < link.count; i++) for (int j = 0; j < mod(i).count; j++) {
+		if (what != KEEP && !link.playthrough && !global(i)) continue;      // no file yet
 		Option &o = const_cast<Option &>(mod(i).options[j]);
 		const int v = *static_cast<volatile int *>(o.value);
 		if (o.kind != HIDDEN || v == o.step) continue;
@@ -86,7 +88,7 @@ IRXME_EXPORT int on_one_frame()
 	static u32 before;
 	static int steady, waited;
 	const int r = one_frame();
-	const u32 now = link.playthrough ? hidden_changes(LOOK) : 0;
+	const u32 now = hidden_changes(LOOK);
 	steady = now == before ? steady + 1 : 0;
 	waited = now ? waited + 1 : 0;
 	if (now && (steady >= 30 || waited >= 600)) { hidden_changes(WRITE); steady = waited = 0; }
@@ -96,7 +98,7 @@ IRXME_EXPORT int on_one_frame()
 static void happened(int event)
 {
 	const bool all = event != CHANGED && event != SLOTS;
-	if (all && link.playthrough) hidden_changes(WRITE);
+	if (all) hidden_changes(WRITE);
 	link.event = event;
 	link.part = part();
 	tell();
@@ -418,6 +420,7 @@ static const char *help()
 	case MOD_LIST:
 		if (link.trouble == NO_CARD_FOLDER) return "The memory card could not be set up.";
 		if (link.trouble) return "The settings could not be saved.";
+		if (at[MOD_LIST] < mods_shown() && global(mod_at(at[MOD_LIST]))) return "The same for all playthroughs.";
 		if (main_menu) return "A new game begins with these settings.";
 		if (!link.playthrough) return "Not linked yet: kept from your next save on.";
 		add_playthrough(add(s, "You are playing "), link.playthrough);

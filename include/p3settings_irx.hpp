@@ -12,6 +12,8 @@
 //
 // settings.hidden("seen", 0) is kept, too, but the player doesn't see it. Change it with settings.set(2, 1): the third one.
 //
+// settings.publish_global("mymod", "My Mod") is for a mod whose settings are the same in every playthrough.
+//
 // The same table in EE memory as every other mod has. If there is no memory for it, the defaults stay.
 #pragma once
 #include <irxme.hpp>
@@ -40,8 +42,11 @@ public:
 
 	void hidden(const char *key, int otherwise = 0, int min = -0x7FFFFFFF - 1, int max = 0x7FFFFFFF) { add({ key, nullptr, nullptr, HIDDEN, nullptr, otherwise, min, max, otherwise, nullptr }); }
 
-	// Call it once, while the plugin loads.
-	bool publish(const char *id, const char *title, const char *file = nullptr, const char *file_table = nullptr)
+	// Call one of them once, while the plugin loads.
+	bool publish(const char *id, const char *title, const char *file = nullptr, const char *file_table = nullptr) { return publish_as(VERSION, id, title, file, file_table); }
+	bool publish_global(const char *id, const char *title, const char *file = nullptr, const char *file_table = nullptr) { return publish_as(VERSION | GLOBAL, id, title, file, file_table); }
+private:
+	bool publish_as(u32 version, const char *id, const char *title, const char *file, const char *file_table)
 	{
 		const u32 list = irxme::alloc(sizeof(options)), mod = irxme::alloc(sizeof(Mod)), numbers = irxme::alloc(4 * N);
 		if (!list || !mod || !numbers) return false;
@@ -57,11 +62,12 @@ public:
 			irxme::write(list + i * sizeof(Option), words, sizeof(words));
 			irxme::put(numbers + 4 * i, o.otherwise);
 		}
-		const u32 head[] = { MARK_1, MARK_2, mod, VERSION, text(id), text(title), text(file), text(file_table), list, (u32)count, 0 };
+		const u32 head[] = { MARK_1, MARK_2, mod, version, text(id), text(title), text(file), text(file_table), list, (u32)count, 0 };
 		static_assert(sizeof(head) == sizeof(Mod));
 		values = numbers;
 		return irxme::write(mod, head, sizeof(head)) >= 0;
 	}
+public:
 	void set(int i, int value) { if (values) irxme::put(values + 4 * i, value); }       // only for a hidden one
 	int operator[](int i) const { return values ? irxme::get<int>(values + 4 * i) : options[i].otherwise; }
 };

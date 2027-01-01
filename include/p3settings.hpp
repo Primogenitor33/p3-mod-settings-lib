@@ -10,6 +10,8 @@
 // The last number is the default: the same as the value of the variable. A choice counts from 0.
 // That is all: use the variables. They hold your defaults until the player changes something or loads a game, then what
 // was chosen in that playthrough. Only change them yourself if they are p3s::hidden(...). modsettings.irx finds the list by itself. Without it the variables keep their defaults.
+//
+// P3_SETTINGS_GLOBAL(...) takes the same, for a mod whose settings are the same in every playthrough.
 #pragma once
 
 namespace p3s {
@@ -22,11 +24,11 @@ struct Option {
 	int otherwise, min, max, step;  // otherwise: the default. step of a HIDDEN one: used by modsettings.irx
 	const char *const *names;       // of a CHOICE
 };
-constexpr unsigned MARK_1 = 0x53443350, MARK_2 = 0x31475453, MARK_BUTTONS = 0x314E5442, VERSION = 1;
+constexpr unsigned MARK_1 = 0x53443350, MARK_2 = 0x31475453, MARK_BUTTONS = 0x314E5442, VERSION = 1, GLOBAL = 0x100;
 struct Mod {
 	unsigned mark_1, mark_2;
 	const Mod *self;                // tells the real thing from a copy of it
-	unsigned version;
+	unsigned version;               // VERSION, with GLOBAL: the same values in every playthrough
 	const char *id, *title;         // id: the table in the TOML file, never change it
 	const char *file;               // your own TOML file in irxme/p3fes with the defaults, or nullptr. Keys as in "file_table.key"
 	const char *file_table;         // the table in it, or nullptr for none
@@ -57,10 +59,13 @@ constexpr Option hidden(const char *key, int &value, int otherwise = 0, int min 
 
 // P3_SETTINGS(id, title, changed, file, options...)
 #define P3_SETTINGS(id, title, changed, file, ...) P3_SETTINGS_TABLE(id, title, changed, file, nullptr, __VA_ARGS__)
-#define P3_SETTINGS_TABLE(id, title, changed, file, table, ...) \
+#define P3_SETTINGS_TABLE(id, title, changed, file, table, ...) P3_SETTINGS_MOD(p3s::VERSION, id, title, changed, file, table, __VA_ARGS__)
+#define P3_SETTINGS_GLOBAL(id, title, changed, file, ...) P3_SETTINGS_GLOBAL_TABLE(id, title, changed, file, nullptr, __VA_ARGS__)
+#define P3_SETTINGS_GLOBAL_TABLE(id, title, changed, file, table, ...) P3_SETTINGS_MOD(p3s::VERSION | p3s::GLOBAL, id, title, changed, file, table, __VA_ARGS__)
+#define P3_SETTINGS_MOD(version, id, title, changed, file, table, ...) \
 	static constinit p3s::Option p3_settings_options[] = { __VA_ARGS__ }; \
 	extern "C" { extern p3s::Mod p3_settings_mod; \
-	__attribute__((used, externally_visible, aligned(16))) constinit p3s::Mod p3_settings_mod = { p3s::MARK_1, p3s::MARK_2, &p3_settings_mod, p3s::VERSION, id, title, file, table, \
+	__attribute__((used, externally_visible, aligned(16))) constinit p3s::Mod p3_settings_mod = { p3s::MARK_1, p3s::MARK_2, &p3_settings_mod, version, id, title, file, table, \
 		p3_settings_options, sizeof(p3_settings_options) / sizeof(p3s::Option), changed }; }
 
 // P3_BUTTONS(draw): bool draw(int button, int x, int y, int w, int h) is called in the game's thread, in every frame that

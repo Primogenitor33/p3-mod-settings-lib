@@ -1,7 +1,8 @@
 // Mod Settings for Persona 3 FES: a page under Config, in the camp menu and the main menu, for the settings of all mods that have some,
-// kept for each playthrough. The menu is in the ee folder. This side reads and writes the files:
+// kept for each playthrough, or once for all of them if the mod wants that. The menu is in the ee folder. This side reads and writes the files:
 //
 //   irxme/p3fes/modsettings/1A2B3C4D/journey1.toml   the settings of a playthrough on the memory card with this ID, through p3toml.irx
+//   irxme/p3fes/modsettings/global.toml              the settings of global mods
 //   irxme/p3fes/modsettings/saves0.bin               which save belongs to which playthrough, two copies in turn
 //
 // plugins.txt:   p3toml.irx, then modsettings.irx, anywhere: mods are looked for when all plugins are loaded
@@ -191,7 +192,14 @@ static u32 last_1, last_2;                                      // the save that
 static char path[64], key[100], line[160];
 
 static const char *name_of(u32 number) { return number & ANSWER ? "answer" : "journey"; }
-static const char *settings_file(u32 card, u32 number) { sprintf(path, FOLDER "modsettings/%08X/%s%d.toml", (int)card, name_of(number), (int)(number & COUNTED)); return path; }
+// Number 0 is no playthrough. Here it stands for what is the same in all of them: the file and the mods.
+constexpr u32 EVERYWHERE = 0, ANY = 1;
+static const char *settings_file(u32 card, u32 number)
+{
+	if (number == EVERYWHERE) return strcpy(path, FOLDER "modsettings/global.toml");
+	sprintf(path, FOLDER "modsettings/%08X/%s%d.toml", (int)card, name_of(number), (int)(number & COUNTED));
+	return path;
+}
 static bool full_key(u32 table, u32 name)
 {
 	int n = 0;
@@ -207,12 +215,17 @@ template <class F> static void each(F f)
 		for (int j = 0; j < m.count; j++) f(i, m, j, get<Option>(m.options + j * sizeof(Option)));
 	}
 }
+static bool global(const Mod &m) { return m.version & p3s::GLOBAL; }
+template <class F> static void each_of(u32 number, F f)      // only the mods whose settings are in this file
+{
+	each([&](int i, const Mod &m, int j, const Option &o) { if (global(m) == (number == EVERYWHERE)) f(i, m, j, o); });
+}
 static int look(P3Toml *t, const Option &o, int otherwise)
 {
 	if (!t || !toml->has(t, key)) return otherwise;
 	return fit(o, o.kind == p3s::TOGGLE ? toml->boolean(t, key, otherwise) : toml->integer(t, key, otherwise));
 }
-static void use_defaults() { each([](int, const Mod &, int, const Option &o) { put(o.value, o.otherwise); }); }
+static void use_defaults(u32 number) { each_of(number, [](int, const Mod &, int, const Option &o) { put(o.value, o.otherwise); }); }
 // A mod's own TOML file says what its defaults are.
 static void read_defaults()
 {
@@ -223,12 +236,12 @@ static void read_defaults()
 		if (j == m.count - 1 && t) { toml->close(t); t = nullptr; }
 	});
 }
-// Writes the tables of all mods, or only of those the file doesn't have yet.
-static bool write_tables(int f, P3Toml *old)
+// Writes the tables of all mods this file is for, or only of those it doesn't have yet.
+static bool write_tables(u32 number, int f, P3Toml *old)
 {
 	static int file; static P3Toml *have; static bool good, skip;
 	file = f; have = old; good = true;
-	each([](int, const Mod &m, int j, const Option &o) {
+	each_of(number, [](int, const Mod &m, int j, const Option &o) {
 		if (!full_key(m.id, o.key)) { good = false; return; }
 		const char *name = key; while (*name != '.') name++;
 		const int length = name - key;
@@ -253,7 +266,7 @@ static bool create(u32 card, u32 number)
 	if (f < 0) return false;
 	sprintf(line, "# Mod settings of %s %d. Change them in the game: Config, then R1.\n", number & ANSWER ? "Answer" : "Journey", (int)(number & COUNTED));
 	const int n = strlen(line);
-	const bool good = ::write(f, line, n) == n && write_tables(f, nullptr);
+	const bool good = ::write(f, line, n) == n && write_tables(number, f, nullptr);
 	return close(f) >= 0 && good;
 }
 // add: tables that are missing in the file are written, for mods that are new since then.
@@ -261,10 +274,10 @@ static bool apply(u32 card, u32 number, bool add)
 {
 	static P3Toml *t;
 	static int missing;
-	use_defaults();
+	use_defaults(number);
 	t = toml->open(settings_file(card, number));
 	missing = 0;
-	each([](int, const Mod &m, int j, const Option &o) {
+	each_of(number, [](int, const Mod &m, int j, const Option &o) {
 		if (!full_key(m.id, o.key)) return;
 		if (t && toml->has(t, key)) put(o.value, look(t, o, o.otherwise)); else if (!j) missing++;
 	});
@@ -272,10 +285,35 @@ static bool apply(u32 card, u32 number, bool add)
 	if (missing && add) {
 		const int f = open(settings_file(card, number), O_WRONLY | O_CREAT | O_APPEND);
 		good = f >= 0;
-		if (good) { lseek(f, 0, SEEK_END); good = write_tables(f, t); good = close(f) >= 0 && good; }
+		if (good) { lseek(f, 0, SEEK_END); good = write_tables(number, f, t); good = close(f) >= 0 && good; }
 	}
 	if (t) toml->close(t);
 	return good;
+}
+static bool save(u32 card, u32 number, const Mod &m, const Option &o)
+{
+	return full_key(m.id, o.key) && (o.kind == p3s::TOGGLE ? toml->save_boolean : toml->save_integer)(settings_file(card, number), key, get<int>(o.value)) > 0;
+}
+// The file begins with the first change. One that is there but can't be read, after a typing mistake, is left alone.
+static bool save_global(const Mod &m, const Option &o)
+{
+	P3Toml *t = toml->open(settings_file(0, EVERYWHERE));
+	const bool known = t && full_key(0, m.id) && toml->has(t, key);
+	bool good = known;
+	if (!known) {
+		const int f = open(path, O_WRONLY | O_CREAT | O_APPEND);
+		const int size = f < 0 ? -1 : lseek(f, 0, SEEK_END);
+		good = size == 0 || (size > 0 && t);
+		if (!size) {
+			strcpy(line, "# Mod settings for all playthroughs. Change them in the game: Config, then R1.\n");
+			const int n = strlen(line);
+			good = ::write(f, line, n) == n;
+		}
+		good = good && write_tables(EVERYWHERE, f, t);
+		if (f >= 0) good = close(f) >= 0 && good;
+	}
+	if (t) toml->close(t);
+	return known ? save(0, EVERYWHERE, m, o) : good;
 }
 // A new playthrough on this card, with the values that are in memory. Its number was never used before: one without a
 // slot is no longer in the list, but its file is still there.
@@ -296,7 +334,7 @@ static void told(Context &)
 	int result = FINE;
 	bool good = true;
 	switch (event) {
-	case NEW_GAME: playthrough = 0; use_defaults(); break;
+	case NEW_GAME: playthrough = 0; use_defaults(ANY); break;
 	case LOADED: {
 		Save other;
 		playthrough = find_save(now.mark_1, now.mark_2, now.card, &other);
@@ -318,11 +356,10 @@ static void told(Context &)
 		if (now.mark_1 == last_1 && now.mark_2 == last_2 && good) { playthrough = now.playthrough; home = now.card; good = apply(home, playthrough, true); }
 		break;
 	case CHANGED: {
-		if (!playthrough) break;                               // kept in memory until the first save
 		const Mod m = get<Mod>(get<u32>(LINK + __builtin_offsetof(Link, mods) + 4 * LINKED(mod)));
 		const Option o = get<Option>(m.options + LINKED(option) * sizeof(Option));
-		good = full_key(m.id, o.key);
-		if (good) good = (o.kind == p3s::TOGGLE ? toml->save_boolean : toml->save_integer)(settings_file(home, playthrough), key, get<int>(o.value)) > 0;
+		if (global(m)) good = save_global(m, o);
+		else if (playthrough) good = save(home, playthrough, m, o);        // else kept in memory until the first save
 		break;
 	}
 	}
@@ -336,7 +373,9 @@ static void all_loaded()
 {
 	const int n = call(ee::find_mods, game.heap(), game.heap_end());
 	read_defaults();
-	use_defaults();
+	use_defaults(ANY);
+	apply(0, EVERYWHERE, false);
+	each([](int, const Mod &m, int j, const Option &o) { if (o.kind == p3s::HIDDEN) put(m.options + j * sizeof(Option) + __builtin_offsetof(Option, step), get<int>(o.value)); });
 	printf("[modsettings] %d mods with settings, %d saves known\n", n, (int)head.count);
 }
 

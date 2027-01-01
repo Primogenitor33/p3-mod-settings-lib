@@ -1,7 +1,7 @@
 # Mod Settings for Persona 3 FES
 
 Configure mods inside the game: open **Config** in the camp menu or the main menu and press **R1**. Every installed mod that supports it
-is listed there, each with its own page. Settings are kept for each playthrough.
+is listed there, each with its own page. Settings are kept for each playthrough, or once for all of them if the mod wants that.
 
 For [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me), US version (`SLUS-21621`). Works for `.irx` and `.ram` mods.
 
@@ -48,9 +48,21 @@ Then just use the variables. The `1` at the end of each setting is its default, 
 
 There is also `p3s::number(key, label, help, variable, default, min, max, step)`.
 
+### The same settings in every playthrough
+
+Use `P3_SETTINGS_GLOBAL` instead of `P3_SETTINGS`, with the same arguments, for things that depend on the player and not on the game they play, such as
+the kind of controller. In an `.irx` without EE code it is `publish_global` instead of `publish`.
+
+- It counts for the whole mod, hidden settings too.
+- The values are in `irxme/p3fes/modsettings/global.toml`. They are read when the game starts, and a change is written right away, also in the main menu
+  and before the first save.
+- New Game, loading or linking a save and returning to the title screen don't change them. Your function for changes is still called then.
+- If you change a mod from one to the other, its settings begin with the defaults. The old values stay in their files, unused.
+- An older `modsettings.irx` doesn't know global mods: they aren't listed there and keep their defaults.
+
 ### Hidden settings
 
-`p3s::hidden(key, variable, default)` is kept for each playthrough like the others, but the player doesn't see it: for things your mod wants to
+`p3s::hidden(key, variable, default)` is kept like the others, but the player doesn't see it: for things your mod wants to
 remember, such as a tutorial that was shown. It goes into the same list:
 
 ```cpp
@@ -61,9 +73,14 @@ Your mod changes the variable, and the library notices. It is written to the TOM
 a save or a return to the title screen. Don't change it in every frame: then it is only written every 600 frames, and so are those of other mods.
 It is a whole number, and two more arguments limit what is accepted from the file: `min, max`.
 
+Unless the mod is global:
+
 - A new game begins with the default, and loading a save brings back the value of its playthrough. The function for changes is called after both.
 - The value belongs to the playthrough, not to a single save: an older save of the same playthrough gets the newest value.
 - Before the first save of a game, it is only kept in memory.
+
+And always:
+
 - Only change hidden settings yourself. A change of your mod to any other setting isn't noticed.
 - A mod that has only hidden settings isn't listed in the game.
 
@@ -140,6 +157,7 @@ with a copy of its settings. A copy of a whole card image has the same ID, so bo
 | File in `irxme/p3fes/modsettings` | |
 |---|---|
 | `8995B785/journey1.toml`, `answer1.toml` ... | The settings of each playthrough, in a folder for each card |
+| `global.toml` | The settings of mods that have the same in every playthrough |
 | `saves0.bin`, `saves1.bin` | Which slot belongs to which playthrough, for 64 full cards. Then the oldest links make room. Written in turn, so one is always whole |
 
 If you delete the `.bin` files, the TOML files stay, but your saves are no longer linked to them.
@@ -151,7 +169,7 @@ PCSX2 save states bypass all this: the game doesn't load a save then. The settin
 In PCSX2, with copies of memory cards: both parts of the game, the first save of a New Game, linking saves, saving over a slot, New Game+, a
 save copied to another card, swapping and removing cards while the game runs (also in the middle of linking), full and nearly full cards,
 folder memory cards, settings from the main menu in a New Game and with linked and unlinked saves, a full list of links, hidden settings
-of a `.ram` and an `.irx` mod, button names drawn by another mod, and the folder in
+of a `.ram` and an `.irx` mod, global settings of both, button names drawn by another mod, and the folder in
 the console's Browser. Transferring data from the first Persona 3 was tried with a renamed FES save, up to the choice of difficulty.
 
 Not tested: a real PS2, and many mods at once.
