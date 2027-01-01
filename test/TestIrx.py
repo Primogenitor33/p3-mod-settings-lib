@@ -18,9 +18,12 @@ class Iop(Sim.Machine):
 
     def istep(Self, Thread):
         Import = Self.imp.get(Thread.pc)
-        if Import not in (('ioman', 8), ('sysmem', 4), ('sysmem', 5)): return super().istep(Thread)
+        if Import not in (('ioman', 8), ('sysmem', 4), ('sysmem', 5), ('loadcore', 11)): return super().istep(Thread)
         A0, A1, A2 = Thread.r[4:7]
         if Import == ('ioman', 8): Thread.r[2] = Self.fds[A0].seek(Sim.s32(A1), A2)
+        elif Import == ('loadcore', 11):
+            Library = Self.libs.get(bytes(Self.iopmem[A0 + 12:A0 + 20]).rstrip(b'\0').decode())
+            Thread.r[2] = Library + 20 if Library and Self.iopmem[Library + 9] == Self.iopmem[A0 + 9] else 0
         elif Import == ('sysmem', 4):
             Self.Count += 1
             Thread.r[2] = 0 if Self.Count == Self.Full else Self.ialloc(A1)
@@ -38,18 +41,18 @@ class Iop(Sim.Machine):
         Thread.state = 'dead'
         return Ended[0] & 3
 
-def Run(Data, Full=0):
+def Run(Data, Full=0, Parser=True):
     with tempfile.TemporaryDirectory() as Host:
         os.makedirs(f'{Host}/irxme/p3fes')
         for File in (f'{Args.build}/p3toml.irx', f'{Args.build}/tomlexample.irx'): shutil.copy(File, f'{Host}/irxme/p3fes')
         if Data is not None: open(f'{Host}/irxme/p3fes/example.toml', 'wb').write(Data)
         New = Iop(Host, Full)
-        Stays, Leaves = New.Load('p3toml.irx'), New.Load('tomlexample.irx')
+        Stays, Leaves = New.Load('p3toml.irx') if Parser else 0, New.Load('tomlexample.irx')
         return ''.join(New.log).splitlines(), New.Heap, Stays == 0 and Leaves == 1
 
-def Check(Name, Data, Want, Full=0):
+def Check(Name, Data, Want, Full=0, Parser=True):
     global Failed
-    Log, Heap, Residency = Run(Data, Full)
+    Log, Heap, Residency = Run(Data, Full, Parser)
     Passed = all(Line in Log for Line in Want) and not Heap and Residency
     Failed += not Passed
     print(('PASS ' if Passed else 'FAIL ') + Name + ('' if Passed else '\n     ' + '\n     '.join(Log)))
@@ -69,5 +72,6 @@ Check('no memory for the text', Sample, [Path + ': not enough IOP memory, using 
 Check('no memory for the settings', Sample, [Path + ': not enough IOP memory, using defaults', *Defaults], 2)
 Check('wrong types', b'name = 5\nenabled = "yes"\n[tracks]\nvolume = 1.5\nlist = 3', [Path + ' line 1: name must be text in quotes, using the default', Path + ' line 2: enabled must be true or false, using the default', Path + ' line 4: tracks.volume must be a whole number, using the default', Path + ' line 5: tracks.list must be a list, using the default', *Defaults])
 Check('unused setting', b'nmae = "x"', [Path + ' line 1: nmae is not a known setting', *Defaults])
+Check('p3toml.irx is missing', Sample, [Path + ': p3toml.irx is not loaded, using defaults', *Defaults], Parser=False)
 print('all passed' if not Failed else f'{Failed} failed')
 sys.exit(bool(Failed))

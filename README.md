@@ -4,9 +4,7 @@ Reads and saves TOML settings for [PS2-IRX-ME](https://github.com/Primogenitor33
 
 ## Install
 
-Plugins that need it bring it along. By hand, copy `p3toml.irx`, from the release or [your own build](#build), into `irxme/p3fes/` and put it in `plugins.txt` above every plugin that uses it.
-
-In an Aemulus package, put it next to your plugin.
+It comes with [Mod Settings](https://github.com/Primogenitor33/p3-mod-settings-lib). Make your mod need that one, and don't bring `p3toml.irx` along. In `plugins.txt` it goes above every plugin that uses it.
 
 ## Use it in a plugin
 
@@ -35,7 +33,7 @@ toml_close(doc);
 | `toml_save_int`, `toml_save_bool`, `toml_save_float` `(path, key, value)` | 1 when saved, else 0 |
 
 - A key is `table.name`, and an item of a list is `table.list.0`.
-- With 0 as `doc`, every function gives the fallback.
+- With 0 as `doc`, or without `p3toml.irx`, every function gives the fallback.
 - One bad line rejects the whole file. The log names the line.
 - Saving keeps comments and order, and creates what's missing. It never changes the kind of a setting.
 - Open the file again to see saved values.
