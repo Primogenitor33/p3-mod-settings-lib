@@ -23,7 +23,7 @@ using namespace irxme;
 int start_p3toml();
 
 #define FOLDER "host:irxme/p3fes/"
-constexpr u32 LINK = ee::link;
+#define LINK u32(ee::link)                                     // known once install() has found room for the EE code
 template <class T> static T linked(int offset) { return get<T>(LINK + offset); }
 #define LINKED(member) linked<decltype(Link::member)>(__builtin_offsetof(Link, member))
 static void trouble(int what) { put<int>(LINK + __builtin_offsetof(Link, trouble), what); }
@@ -353,7 +353,8 @@ static void told(Context &)
 }
 static void all_loaded()
 {
-	const int n = call(ee::find_mods, game.heap(), game.heap_end());
+	// Where the mods' memory begins depends on the version of irxme.irx, so look from the start of the loader's.
+	const int n = call(ee::find_mods, game.memory_start, game.heap_end());
 	read_defaults();
 	use_defaults(ANY);
 	apply(0, EVERYWHERE, false);

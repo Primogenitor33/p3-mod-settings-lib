@@ -1,11 +1,9 @@
 // The page in the game, and the moments when a playthrough begins, is loaded or saved.
-#pragma GCC optimize("Os")                                // small: other mods have their code right behind, from 0xA58000
+#pragma GCC optimize("Os")                                // small: all mods share the memory. It has no fixed address, it goes where there is room
 #include <irxme_ee.hpp>
 #include "../../include/p3settings.hpp"
 #include "../link.hpp"
 using namespace p3s;
-
-IRXME_EE_ADDRESS(0x00A50000)
 
 IRXME_SHARED(Link, link);
 // main.cpp hooks this: link.event says what happened. When it returns, the values are in place.

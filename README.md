@@ -178,7 +178,8 @@ Not tested: a real PS2, and many mods at once.
 
 ## Build
 
-With the toolchain of PS2-IRX-ME, in its folder:
+With the toolchain of PS2-IRX-ME, in its folder. It has to be newer than 1.1.0, so that the menu goes where there is room. The
+`irxme.irx` in the game can be an older one:
 
 ```bash
 ./irxme plugin PATH/modsettings --game p3fes
