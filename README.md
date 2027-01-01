@@ -7,7 +7,8 @@ For [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me), US version (`SLU
 
 ## Install
 
-Put `modsettings.irx` into `irxme/p3fes` and add it to `plugins.txt`, below `p3toml.irx` (1.1 or later, by alexankitty):
+Put `p3toml.irx` and `modsettings.irx` into `irxme/p3fes` and add both to `plugins.txt`, `p3toml.irx` first. If you have `p3toml.irx` from another mod
+already, keep one of them, 1.1 or later:
 
 ```
 p3toml.irx
@@ -179,9 +180,15 @@ Not tested: a real PS2, and many mods at once.
 With the toolchain of PS2-IRX-ME, in its folder:
 
 ```bash
+./irxme plugin PATH/p3toml/p3toml --game p3fes
 ./irxme plugin PATH/modsettings --game p3fes
 ./irxme plugin PATH/example --game p3fes
 ```
+
+## Credits
+
+- Mod Settings: Primogenitor33
+- [p3toml](p3toml), which reads and saves the TOML files: alexankitty. It works in any game and for any plugin, see its own README.
 
 ## License
 
