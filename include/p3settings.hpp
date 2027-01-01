@@ -22,7 +22,7 @@ struct Option {
 	int otherwise, min, max, step;  // otherwise: the default. step of a HIDDEN one: used by modsettings.irx
 	const char *const *names;       // of a CHOICE
 };
-constexpr unsigned MARK_1 = 0x53443350, MARK_2 = 0x31475453, VERSION = 1;
+constexpr unsigned MARK_1 = 0x53443350, MARK_2 = 0x31475453, MARK_BUTTONS = 0x314E5442, VERSION = 1;
 struct Mod {
 	unsigned mark_1, mark_2;
 	const Mod *self;                // tells the real thing from a copy of it
@@ -33,6 +33,15 @@ struct Mod {
 	const Option *options;
 	int count;
 	void (*changed)();              // called in the game's thread after values changed, or nullptr
+};
+
+// For a mod that shows the buttons of another controller: draws what the tabs at the top of Config have for L1 and R1.
+enum Button : int { BUTTON_L, BUTTON_R };
+struct Buttons {
+	unsigned mark_1, mark_2;
+	const Buttons *self;
+	unsigned version;
+	bool (*draw)(int button, int x, int y, int w, int h);
 };
 
 constexpr Option toggle(const char *key, const char *label, const char *help, int &value, int otherwise = 0)
@@ -53,3 +62,10 @@ constexpr Option hidden(const char *key, int &value, int otherwise = 0, int min 
 	extern "C" { extern p3s::Mod p3_settings_mod; \
 	__attribute__((used, externally_visible, aligned(16))) constinit p3s::Mod p3_settings_mod = { p3s::MARK_1, p3s::MARK_2, &p3_settings_mod, p3s::VERSION, id, title, file, table, \
 		p3_settings_options, sizeof(p3_settings_options) / sizeof(p3s::Option), changed }; }
+
+// P3_BUTTONS(draw): bool draw(int button, int x, int y, int w, int h) is called in the game's thread, in every frame that
+// shows the tabs, once for p3s::BUTTON_L and once for p3s::BUTTON_R. Draw your button inside x, y, w, h, at depth 1, and
+// return true. Return false to have L1 or R1 drawn as always. Only one mod can do this.
+#define P3_BUTTONS(draw) \
+	extern "C" { extern p3s::Buttons p3_settings_buttons; \
+	__attribute__((used, externally_visible, aligned(16))) constinit p3s::Buttons p3_settings_buttons = { p3s::MARK_1, p3s::MARK_BUTTONS, &p3_settings_buttons, p3s::VERSION, draw }; }

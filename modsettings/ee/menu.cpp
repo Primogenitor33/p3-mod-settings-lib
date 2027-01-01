@@ -47,24 +47,19 @@ static u32 part() { return IRXME_VARIABLE(int, PART) == 1 ? ANSWER : 0; }
 SMALL static void sound(int which) { play_sound(0, 0, 0, which); }
 
 // ---- mods ------------------------------------------------------------------------------------
-// Our own settings are in the list like those of any mod.
-enum { PLAYSTATION, XBOX, SWITCH };
-static int buttons = PLAYSTATION;
-static constexpr const char *button_names[] = { "PlayStation", "Xbox", "Switch" };      // L1 and R1, LB and RB, L and R
-P3_SETTINGS("modsettings", "Mod Settings", nullptr, OWN_FILE,
-	p3s::choice("buttons", "Button names", "L1 and R1, LB and RB, or L and R.", buttons, button_names))
-
 // Every plugin's memory is in this range. A mod's table is found by its marks and by knowing its own address.
+static bool (*draw_button)(int, int, int, int, int);           // of a mod that shows other buttons than L1 and R1
 IRXME_EXPORT int find_mods(u32 from, u32 to)
 {
 	int n = 0;
 	for (u32 at = (from + 3) & ~3u; at + sizeof(Mod) <= to; at += 4) {
+		const Buttons *b = reinterpret_cast<const Buttons *>(at);
+		if (b->self == b && b->mark_1 == MARK_1 && b->mark_2 == MARK_BUTTONS && b->version == VERSION) draw_button = b->draw;
 		const Mod *m = reinterpret_cast<const Mod *>(at);
 		if (m->self != m || m->mark_1 != MARK_1 || m->mark_2 != MARK_2 || m->version != VERSION || m->count <= 0 || n == MODS) continue;
 		link.mods[n++] = at;
 	}
 	link.count = n;
-	link.own_address = reinterpret_cast<u32>(&p3_settings_mod);
 	return n;
 }
 static const Mod &mod(int i) { return *reinterpret_cast<const Mod *>(link.mods[i]); }
@@ -191,8 +186,8 @@ static int mod_at(int row) { int i = 0; while (!options_shown(mod(i)) || row--) 
 
 static void text(int x, int y, int style, const char *s) { if (s) draw_text(x, y, 1.0f, 0xFFFFFFFF, style, 1, s, 0, 120); }
 // Both pages have the same two tabs at the top, shaped as in the Velvet Room: a bar with a point at its outer end, the
-// button inside it. The one you are in is dark. L1 and R1 are shaped as in the Persona Compendium, a little heavier, and the
-// B of LB and RB is made to match. Its pictures aren't loaded in the camp menu, so all of it is drawn from shapes with
+// button inside it. The one you are in is dark. L1 and R1 are shaped as in the Persona Compendium, a little
+// heavier. Its pictures aren't loaded in the camp menu, so all of it is drawn from shapes with
 // slanted sides, soft at the edges.
 struct Part { short x, w; u8 y, h; signed char left, right; };       // x, w and how far each side moves with a line: in 1/32
 enum { ABOVE = 64, BELOW = 128 };                             // with h: its first or last line is faint
@@ -221,20 +216,14 @@ static void tabs(bool mods)
 	static constexpr Part r[] = { { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }, { 300, 440, 0, 5 | ABOVE, 0, 37 }, { 605, 300, 5, 3, -5, 0 },
 		{ 300, 605, 7, 5 | ABOVE, 0, -38 }, { 350, 330, 12, 6 | BELOW, 27, 31 } };
 	static constexpr Part one[] = { { 32, 288, 0, 18 | ABOVE | BELOW, -10, -11 }, { -42, 200, 2, 3, -80, 0 }, { -242, 340, 5, 4 | BELOW, -8, -20 } };
-	static constexpr Part b[] = { { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }, { 300, 440, 0, 5 | ABOVE, 0, 37 }, { 605, 300, 5, 2, -5, 0 },
-		{ 300, 600, 7, 2, 0, -25 }, { 300, 550, 9, 2, 0, 18 }, { 565, 310, 11, 3, -6, 0 }, { 250, 625, 14, 4 | BELOW, 0, -40 } };
 	constexpr int LETTERS = 39;
 	draw(left_tab, 0, 32, mods ? OTHER_TAB : BAR, 20);
 	draw(right_tab, 0, 32, mods ? BAR : OTHER_TAB, 20);
 	draw(arrows, 0, 40);
-	static constexpr short places[][4] = { { 84, 115, 509, 548 }, { 84, 105, 503, 531 }, { 97, 0, 516, 0 } };       // L, 1 or B, R, 1 or B
-	const short *at = places[buttons];
-	draw(l, at[0], LETTERS);
-	draw(r, at[2], LETTERS);
-	for (int i = 1; i < 4 && at[i]; i += 2) if (buttons == XBOX) draw(b, at[i], LETTERS); else draw(one, at[i], LETTERS);
-	const int room = buttons == XBOX ? 6 : 0;                  // the widest names
-	text(143 + room, 30, LIGHT, "Game Config");
-	text(361 - room, 30, LIGHT, "Mod Settings");
+	if (!draw_button || !draw_button(BUTTON_L, 84, LETTERS, 56, 18)) { draw(l, 84, LETTERS); draw(one, 115, LETTERS); }
+	if (!draw_button || !draw_button(BUTTON_R, 504, LETTERS, 56, 18)) { draw(r, 509, LETTERS); draw(one, 548, LETTERS); }
+	text(143, 30, LIGHT, "Game Config");
+	text(361, 30, LIGHT, "Mod Settings");
 }
 // The big title at the left, as the game's own "CONFIG": blue behind, dark in front, turned to read upwards. There is no
 // "MOD SETTINGS" in the System menu's sheet, so it is put together from the letters of its other titles.
@@ -415,7 +404,7 @@ static const char *heading()
 {
 	static char s[32];
 	switch (view) {
-	case MOD_LIST: return "Choose a mod";
+	case MOD_LIST: return mods_shown() ? "Choose a mod" : "No installed mod has settings here.";
 	case ONE_MOD: return mod(inside).title;
 	case SAVE_SLOTS: return link.part ? "Save Slots of The Answer" : "Save Slots of The Journey";
 	}

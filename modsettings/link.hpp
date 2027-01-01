@@ -6,7 +6,6 @@ constexpr unsigned BUFFER = 4096, SLOTS_SIZE = 512;
 // A playthrough is a number, counted for each card and each part of the game: Journey 1, Answer 1. 0 is none.
 constexpr unsigned ANSWER = 0x10000, COUNTED = 0xFFFF;
 enum Trouble : int { FINE, NOT_WRITTEN, NO_CARD_FOLDER };
-#define OWN_FILE "modsettings.toml"
 struct Link {
 	int event;
 	unsigned mark_1, mark_2;        // LOADED, SAVED, JOIN: the save's fingerprint
@@ -24,6 +23,5 @@ struct Link {
 	unsigned plays[SLOT_COUNT];     // out, 0: not linked
 	int listed;                     // out: the playthroughs of this card and part
 	unsigned list[LISTED];
-	unsigned own_address;           // our own settings: one value for everything, in OWN_FILE
 	unsigned buffer;                // BUFFER bytes of EE memory for the card, then SLOTS_SIZE for the list of slots
 };
