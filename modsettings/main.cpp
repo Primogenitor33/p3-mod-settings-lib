@@ -1,11 +1,12 @@
 // Mod Settings for Persona 3 FES: a page under Config, in the camp menu and the main menu, for the settings of all mods that have some,
 // kept for each playthrough, or once for all of them if the mod wants that. The menu is in the ee folder. This side reads and writes the files:
 //
-//   irxme/p3fes/modsettings/1A2B3C4D/journey1.toml   the settings of a playthrough on the memory card with this ID, through p3toml.irx
+//   irxme/p3fes/modsettings/1A2B3C4D/journey1.toml   the settings of a playthrough on the memory card with this ID
 //   irxme/p3fes/modsettings/global.toml              the settings of global mods
 //   irxme/p3fes/modsettings/saves0.bin               which save belongs to which playthrough, two copies in turn
 //
-// plugins.txt:   p3toml.irx, then modsettings.irx, anywhere: mods are looked for when all plugins are loaded
+// plugins.txt:   modsettings.irx, above mods that read TOML files themselves: p3toml is built in. Mods with a page here can be anywhere,
+// they are looked for when all plugins are loaded
 #include <irxme.hpp>
 #include <ee.hpp>
 #include "../include/p3settings.hpp"
@@ -16,29 +17,10 @@ extern "C" {
 }
 using namespace irxme;
 
-// ---- p3toml.irx, found at run time: a module that imports from a missing one can't be loaded ------------
-struct P3Toml;
-struct TomlLibrary {
-	P3Toml *(*open)(const char *path);
-	void (*close)(P3Toml *);
-	int (*has)(P3Toml *, const char *key);
-	int (*count)(P3Toml *, const char *key);
-	int (*integer)(P3Toml *, const char *key, int otherwise);
-	int (*boolean)(P3Toml *, const char *key, int otherwise);
-	void *others[4];
-	int (*save_integer)(const char *path, const char *key, int value);        // since version 1.1, 1: saved, 0: not
-	int (*save_boolean)(const char *path, const char *key, int value);
-};
-static const TomlLibrary *toml;
-static const TomlLibrary *toml_library()
-{
-	for (auto *l = reinterpret_cast<irx_export_table *>(GetLoadcoreInternalData()->let_next); l; l = l->next) {
-		bool same = true;
-		for (int i = 0; i < 8; i++) same &= l->name[i] == static_cast<u8>("p3toml\0"[i]);
-		if (same && l->version >= 0x101 && l->version < 0x200) return reinterpret_cast<const TomlLibrary *>(l->fptrs + 4);
-	}
-	return nullptr;
-}
+// p3toml.cpp. This side always uses the built-in p3toml, also when another p3toml.irx was loaded first.
+#define P3TOML_NO_IMPORTS
+#include "../p3toml/include/p3toml.hpp"
+int start_p3toml();
 
 #define FOLDER "host:irxme/p3fes/"
 constexpr u32 LINK = ee::link;
@@ -222,8 +204,8 @@ template <class F> static void each_of(u32 number, F f)      // only the mods wh
 }
 static int look(P3Toml *t, const Option &o, int otherwise)
 {
-	if (!t || !toml->has(t, key)) return otherwise;
-	return fit(o, o.kind == p3s::TOGGLE ? toml->boolean(t, key, otherwise) : toml->integer(t, key, otherwise));
+	if (!t || !toml_has(t, key)) return otherwise;
+	return fit(o, o.kind == p3s::TOGGLE ? toml_bool(t, key, otherwise) : toml_int(t, key, otherwise));
 }
 static void use_defaults(u32 number) { each_of(number, [](int, const Mod &, int, const Option &o) { put(o.value, o.otherwise); }); }
 // A mod's own TOML file says what its defaults are.
@@ -231,9 +213,9 @@ static void read_defaults()
 {
 	static P3Toml *t;
 	each([](int, const Mod &m, int j, const Option &o) {
-		if (!j) t = m.file && read_string(line, m.file, 60) > 0 && (strcpy(path, FOLDER), strlen(line) + strlen(path) < sizeof(path)) ? toml->open(strcat(path, line)) : nullptr;
+		if (!j) t = m.file && read_string(line, m.file, 60) > 0 && (strcpy(path, FOLDER), strlen(line) + strlen(path) < sizeof(path)) ? toml_open(strcat(path, line)) : nullptr;
 		if (t && full_key(m.file_table, o.key)) put(m.options + j * sizeof(Option) + __builtin_offsetof(Option, otherwise), look(t, o, o.otherwise));
-		if (j == m.count - 1 && t) { toml->close(t); t = nullptr; }
+		if (j == m.count - 1 && t) { toml_close(t); t = nullptr; }
 	});
 }
 // Writes the tables of all mods this file is for, or only of those it doesn't have yet.
@@ -247,7 +229,7 @@ static bool write_tables(u32 number, int f, P3Toml *old)
 		const int length = name - key;
 		if (!j) {
 			key[length] = 0;
-			skip = have && toml->has(have, key);
+			skip = have && toml_has(have, key);
 			if (!skip) { sprintf(line, "\n[%s]\n", key); const int n = strlen(line); good &= ::write(file, line, n) == n; }
 		}
 		if (skip) return;
@@ -275,11 +257,11 @@ static bool apply(u32 card, u32 number, bool add)
 	static P3Toml *t;
 	static int missing;
 	use_defaults(number);
-	t = toml->open(settings_file(card, number));
+	t = toml_open(settings_file(card, number));
 	missing = 0;
 	each_of(number, [](int, const Mod &m, int j, const Option &o) {
 		if (!full_key(m.id, o.key)) return;
-		if (t && toml->has(t, key)) put(o.value, look(t, o, o.otherwise)); else if (!j) missing++;
+		if (t && toml_has(t, key)) put(o.value, look(t, o, o.otherwise)); else if (!j) missing++;
 	});
 	bool good = true;
 	if (missing && add) {
@@ -287,18 +269,18 @@ static bool apply(u32 card, u32 number, bool add)
 		good = f >= 0;
 		if (good) { lseek(f, 0, SEEK_END); good = write_tables(number, f, t); good = close(f) >= 0 && good; }
 	}
-	if (t) toml->close(t);
+	if (t) toml_close(t);
 	return good;
 }
 static bool save(u32 card, u32 number, const Mod &m, const Option &o)
 {
-	return full_key(m.id, o.key) && (o.kind == p3s::TOGGLE ? toml->save_boolean : toml->save_integer)(settings_file(card, number), key, get<int>(o.value)) > 0;
+	return full_key(m.id, o.key) && (o.kind == p3s::TOGGLE ? toml_save_bool : toml_save_int)(settings_file(card, number), key, get<int>(o.value)) > 0;
 }
 // The file begins with the first change. One that is there but can't be read, after a typing mistake, is left alone.
 static bool save_global(const Mod &m, const Option &o)
 {
-	P3Toml *t = toml->open(settings_file(0, EVERYWHERE));
-	const bool known = t && full_key(0, m.id) && toml->has(t, key);
+	P3Toml *t = toml_open(settings_file(0, EVERYWHERE));
+	const bool known = t && full_key(0, m.id) && toml_has(t, key);
 	bool good = known;
 	if (!known) {
 		const int f = open(path, O_WRONLY | O_CREAT | O_APPEND);
@@ -312,7 +294,7 @@ static bool save_global(const Mod &m, const Option &o)
 		good = good && write_tables(EVERYWHERE, f, t);
 		if (f >= 0) good = close(f) >= 0 && good;
 	}
-	if (t) toml->close(t);
+	if (t) toml_close(t);
 	return known ? save(0, EVERYWHERE, m, o) : good;
 }
 // A new playthrough on this card, with the values that are in memory. Its number was never used before: one without a
@@ -381,11 +363,10 @@ static void all_loaded()
 
 IRXME_PLUGIN("modsettings", 1, 0)
 {
-	toml = toml_library();
-	if (!toml) { printf("[modsettings] needs p3toml.irx 1.1 above it in plugins.txt\n"); return MODULE_NO_RESIDENT_END; }
+	start_p3toml();                                            // from here on other mods may use it, so this module has to stay
 	saves = alloc(MOST * sizeof(Save));
 	const u32 buffer = alloc(BUFFER + SLOTS_SIZE + 64);
-	if (!saves || !buffer || install(ee::payload) < 0) { printf("[modsettings] not enough memory\n"); return MODULE_NO_RESIDENT_END; }
+	if (!saves || !buffer || install(ee::payload) < 0) { printf("[modsettings] not enough memory\n"); return MODULE_RESIDENT_END; }
 	put<u32>(LINK + __builtin_offsetof(Link, buffer), (buffer + 63) & ~63u);
 	mkdir(FOLDER "modsettings");
 	load_saves();
