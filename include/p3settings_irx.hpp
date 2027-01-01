@@ -10,6 +10,8 @@
 //   }
 //   if (settings[0]) ...            // in a callback: the value now. It is read from the EE, so don't do it needlessly
 //
+// settings.hidden("seen", 0) is kept, too, but the player doesn't see it. Change it with settings.set(2, 1): the third one.
+//
 // The same table in EE memory as every other mod has. If there is no memory for it, the defaults stay.
 #pragma once
 #include <irxme.hpp>
@@ -36,6 +38,8 @@ public:
 	template <int M> void choice(const char *key, const char *label, const char *help, const char *const (&names)[M], int otherwise = 0)
 	{ add({ key, label, help, CHOICE, nullptr, otherwise, 0, M - 1, 1, names }); }
 
+	void hidden(const char *key, int otherwise = 0, int min = -0x7FFFFFFF - 1, int max = 0x7FFFFFFF) { add({ key, nullptr, nullptr, HIDDEN, nullptr, otherwise, min, max, otherwise, nullptr }); }
+
 	// Call it once, while the plugin loads.
 	bool publish(const char *id, const char *title, const char *file = nullptr, const char *file_table = nullptr)
 	{
@@ -58,6 +62,7 @@ public:
 		values = numbers;
 		return irxme::write(mod, head, sizeof(head)) >= 0;
 	}
+	void set(int i, int value) { if (values) irxme::put(values + 4 * i, value); }       // only for a hidden one
 	int operator[](int i) const { return values ? irxme::get<int>(values + 4 * i) : options[i].otherwise; }
 };
 }

@@ -358,6 +358,7 @@ IRXME_PLUGIN("modsettings", 1, 0)
 		{ 0x0018F2C0, ee::on_save_status, ee::save_status_slot },
 		{ 0x00179030, ee::on_read_save, ee::read_save_slot },
 		{ 0x00195DE0, ee::on_new_game, ee::new_game_slot },
+		{ 0x001983A0, ee::on_one_frame, ee::one_frame_slot },
 	};
 	for (auto &h : hooks) if (r >= 0) r = hook_native(h.at, h.to, h.slot);
 	if (r >= 0) r = on_loaded(all_loaded);

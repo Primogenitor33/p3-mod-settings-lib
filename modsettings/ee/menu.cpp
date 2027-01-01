@@ -32,6 +32,7 @@ IRXME_ORIGINAL(u32, build_save, int, int *);
 IRXME_ORIGINAL(int, save_status);
 IRXME_ORIGINAL(int, read_save, u32, const u8 *, u32);
 IRXME_ORIGINAL(void, new_game);
+IRXME_ORIGINAL(int, one_frame);
 constexpr u32 PRESSED = 0x007E094E, REPEATED = 0x007E0952, STICK = 0x007E0958, STICK_REPEATED = 0x007E095A;     // u16, as the config screen reads them
 enum : u32 { L1 = 0x04, R1 = 0x08, TRIANGLE = 0x10, CIRCLE = 0x20, CROSS = 0x40, UP = 0x1000, RIGHT = 0x2000, DOWN = 0x4000, LEFT = 0x8000 };
 enum { MOVE = 0, OK = 1, BACK = 2, VALUE = 5 };
@@ -59,11 +60,44 @@ IRXME_EXPORT int find_mods(u32 from, u32 to)
 	return n;
 }
 static const Mod &mod(int i) { return *reinterpret_cast<const Mod *>(link.mods[i]); }
+// Hidden settings are changed by their mods. Their step is the value that is in the file.
+enum Action { LOOK, WRITE, KEEP };                            // KEEP: the file and the memory are the same now
+static u32 hidden_changes(Action what)                       // 0: none
+{
+	u32 sum = 0;
+	for (int i = 0; i < link.count; i++) for (int j = 0; j < mod(i).count; j++) {
+		Option &o = const_cast<Option &>(mod(i).options[j]);
+		const int v = *static_cast<volatile int *>(o.value);
+		if (o.kind != HIDDEN || v == o.step) continue;
+		sum = (sum * 31 + v * 2 + j * 64) | 1;
+		if (what == LOOK) continue;
+		o.step = v;
+		if (what == WRITE) { link.event = CHANGED; link.mod = i; link.option = j; tell(); }
+	}
+	return sum;
+}
+// Writing takes a moment, so it is done when no value changed for a while, when the playthrough ends, or after 600 frames:
+// one that never rests doesn't keep the others waiting.
+IRXME_EXPORT int on_one_frame()
+{
+	static u32 before;
+	static int steady, waited;
+	const int r = one_frame();
+	const u32 now = link.playthrough ? hidden_changes(LOOK) : 0;
+	steady = now == before ? steady + 1 : 0;
+	waited = now ? waited + 1 : 0;
+	if (now && (steady >= 30 || waited >= 600)) { hidden_changes(WRITE); steady = waited = 0; }
+	before = now;
+	return r;
+}
 static void happened(int event)
 {
+	const bool all = event != CHANGED && event != SLOTS;
+	if (all && link.playthrough) hidden_changes(WRITE);
 	link.event = event;
 	link.part = part();
 	tell();
+	if (all) hidden_changes(KEEP);
 	if (event == SAVED || event == SLOTS) return;
 	for (int i = 0; i < link.count; i++) if ((event != CHANGED || i == link.mod) && mod(i).changed) mod(i).changed();
 }
@@ -135,6 +169,17 @@ static int slots_read;                                       // one with each fr
 static_assert(sizeof(Slot) * SLOT_COUNT <= SLOTS_SIZE);
 static CardState card;
 static bool failed;
+
+// Rows of the page, without the hidden settings and the mods that have no others.
+static int options_shown(const Mod &m) { int n = 0; for (int i = 0; i < m.count; i++) n += m.options[i].kind != HIDDEN; return n; }
+static const Option &option_at(int row)
+{
+	const Option *o = mod(inside).options;
+	while (o->kind == HIDDEN || row--) o++;
+	return *o;
+}
+static int mods_shown() { int n = 0; for (int i = 0; i < link.count; i++) n += options_shown(mod(i)) > 0; return n; }
+static int mod_at(int row) { int i = 0; while (!options_shown(mod(i)) || row--) i++; return i; }
 
 static void text(int x, int y, int style, const char *s) { if (s) draw_text(x, y, 1.0f, 0xFFFFFFFF, style, 1, s, 0, 120); }
 // Both pages have the same two tabs at the top, shaped as in the Velvet Room: a bar with a point at its outer end, the
@@ -256,7 +301,7 @@ static void change(const Option &o, int by)
 	if (v < o.min) v = o.min;
 	if (v == *o.value) return;
 	*o.value = v;
-	link.mod = inside; link.option = at[1];
+	link.mod = inside; link.option = &o - mod(inside).options;
 	sound(VALUE);
 	happened(CHANGED);
 }
@@ -270,19 +315,19 @@ static void press(u32 now, u32 again, int here)              // buttons other th
 	case MOD_LIST:
 		if (!(now & CROSS)) return;
 		sound(OK);
-		if (here < link.count) { inside = here; go(ONE_MOD); return; }
+		if (here < mods_shown()) { inside = mod_at(here); go(ONE_MOD); return; }
 		go(SAVE_SLOTS);
 		slots_read = 0; failed = false;
 		link.part = part();
 		card = look_at_card();
 		return;
 	case ONE_MOD: {
-		const Option &o = mod(inside).options[here];
+		const Option &o = option_at(here);
 		if ((now | again) & RIGHT) change(o, 1);
 		else if ((now | again) & LEFT) change(o, -1);
 		else if ((now & CROSS) && o.kind != NUMBER) change(o, 1);
 		else if ((now & TRIANGLE) && *o.value != o.otherwise) {
-			*o.value = o.otherwise; link.mod = inside; link.option = here;
+			*o.value = o.otherwise; link.mod = inside; link.option = &o - mod(inside).options;
 			sound(VALUE); happened(CHANGED);
 		}
 		return;
@@ -322,9 +367,9 @@ static void read_next_slot()
 static void row(int i, int y, int style)
 {
 	char s[24];
-	if (view == MOD_LIST) { text(LEFT_EDGE, y, style, i < link.count ? mod(i).title : "Save Slots"); return; }
+	if (view == MOD_LIST) { text(LEFT_EDGE, y, style, i < mods_shown() ? mod(mod_at(i)).title : "Save Slots"); return; }
 	if (view == ONE_MOD) {
-		const Option &o = mod(inside).options[i];
+		const Option &o = option_at(i);
 		text(LEFT_EDGE, y, style, o.label);
 		text(VALUES, y, style, shown(o));
 		return;
@@ -354,7 +399,7 @@ static const char *heading()
 {
 	static char s[32];
 	switch (view) {
-	case MOD_LIST: return link.count ? "Choose a mod" : "No installed mod has settings here.";
+	case MOD_LIST: return mods_shown() ? "Choose a mod" : "No installed mod has settings here.";
 	case ONE_MOD: return mod(inside).title;
 	case SAVE_SLOTS: return link.part ? "Save Slots of The Answer" : "Save Slots of The Journey";
 	}
@@ -372,7 +417,7 @@ static const char *help()
 		if (!link.playthrough) return "Not linked yet: kept from your next save on.";
 		add_playthrough(add(s, "You are playing "), link.playthrough);
 		return s;
-	case ONE_MOD: return mod(inside).options[at[ONE_MOD]].help;
+	case ONE_MOD: return option_at(at[ONE_MOD]).help;
 	case SAVE_SLOTS:
 		if (failed) return "That did not work. Nothing was changed.";
 		if (slots_read < SLOT_COUNT) return "Reading the memory card...";
@@ -385,7 +430,7 @@ static void page(u32 screen, u32 now, u32 again)
 {
 	if (view == SAVE_SLOTS) read_next_slot();
 	const bool no_card = view == SAVE_SLOTS && card == CARD_MISSING;
-	const int count = view == MOD_LIST ? link.count + !main_menu : view == ONE_MOD ? mod(inside).count : view == OWNERS ? link.listed : no_card ? 0 : slots_read;
+	const int count = view == MOD_LIST ? mods_shown() + !main_menu : view == ONE_MOD ? options_shown(mod(inside)) : view == OWNERS ? link.listed : no_card ? 0 : slots_read;
 
 	if (now & L1) { sound(BACK); open = false; return; }        // back to the game's Config from anywhere
 	if (now & CIRCLE) {

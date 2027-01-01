@@ -48,7 +48,26 @@ Then just use the variables. The `1` at the end of each setting is its default, 
 
 There is also `p3s::number(key, label, help, variable, default, min, max, step)`.
 
-An `.irx` without EE code uses `p3settings_irx.hpp`, the example is at its top.
+### Hidden settings
+
+`p3s::hidden(key, variable, default)` is kept for each playthrough like the others, but the player doesn't see it: for things your mod wants to
+remember, such as a tutorial that was shown. It goes into the same list:
+
+```cpp
+	p3s::hidden("tutorial_seen", tutorial_seen, 0));
+```
+
+Your mod changes the variable, and the library notices. It is written to the TOML file about half a second after the last change, and before
+a save or a return to the title screen. Don't change it in every frame: then it is only written every 600 frames, and so are those of other mods.
+It is a whole number, and two more arguments limit what is accepted from the file: `min, max`.
+
+- A new game begins with the default, and loading a save brings back the value of its playthrough. The function for changes is called after both.
+- The value belongs to the playthrough, not to a single save: an older save of the same playthrough gets the newest value.
+- Before the first save of a game, it is only kept in memory.
+- Only change hidden settings yourself. A change of your mod to any other setting isn't noticed.
+- A mod that has only hidden settings isn't listed in the game.
+
+An `.irx` without EE code uses `p3settings_irx.hpp`, the example is at its top. There, a hidden setting is changed with `set`.
 
 Your mod doesn't depend on this one. Without `modsettings.irx` the variables keep the values you gave them, so give them your defaults.
 
@@ -114,7 +133,8 @@ PCSX2 save states bypass all this: the game doesn't load a save then. The settin
 
 In PCSX2, with copies of memory cards: both parts of the game, the first save of a New Game, linking saves, saving over a slot, New Game+, a
 save copied to another card, swapping and removing cards while the game runs (also in the middle of linking), full and nearly full cards,
-folder memory cards, settings from the main menu in a New Game and with linked and unlinked saves, a full list of links, and the folder in
+folder memory cards, settings from the main menu in a New Game and with linked and unlinked saves, a full list of links, hidden settings
+of a `.ram` and an `.irx` mod, and the folder in
 the console's Browser. Transferring data from the first Persona 3 was tried with a renamed FES save, up to the choice of difficulty.
 
 Not tested: a real PS2, and many mods at once.

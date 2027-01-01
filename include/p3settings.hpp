@@ -9,17 +9,17 @@
 //
 // The last number is the default: the same as the value of the variable. A choice counts from 0.
 // That is all: use the variables. They hold your defaults until the player changes something or loads a game, then what
-// was chosen in that playthrough. modsettings.irx finds the list by itself. Without it the variables keep their defaults.
+// was chosen in that playthrough. Only change them yourself if they are p3s::hidden(...). modsettings.irx finds the list by itself. Without it the variables keep their defaults.
 #pragma once
 
 namespace p3s {
-enum Kind : int { TOGGLE, NUMBER, CHOICE };
+enum Kind : int { TOGGLE, NUMBER, CHOICE, HIDDEN };
 struct Option {
 	const char *key;                // in the TOML file: letters, digits, _ and -
 	const char *label, *help;
 	int kind;
 	int *value;
-	int otherwise, min, max, step;  // otherwise: the default
+	int otherwise, min, max, step;  // otherwise: the default. step of a HIDDEN one: used by modsettings.irx
 	const char *const *names;       // of a CHOICE
 };
 constexpr unsigned MARK_1 = 0x53443350, MARK_2 = 0x31475453, VERSION = 1;
@@ -41,6 +41,9 @@ constexpr Option number(const char *key, const char *label, const char *help, in
 { return { key, label, help, NUMBER, &value, otherwise, min, max, step, nullptr }; }
 template <int N> constexpr Option choice(const char *key, const char *label, const char *help, int &value, const char *const (&names)[N], int otherwise = 0)
 { return { key, label, help, CHOICE, &value, otherwise, 0, N - 1, 1, names }; }
+// Kept for each playthrough like the others, but the player doesn't see it: your mod changes the variable.
+constexpr Option hidden(const char *key, int &value, int otherwise = 0, int min = -0x7FFFFFFF - 1, int max = 0x7FFFFFFF)
+{ return { key, nullptr, nullptr, HIDDEN, &value, otherwise, min, max, otherwise, nullptr }; }
 }
 
 // P3_SETTINGS(id, title, changed, file, options...)
