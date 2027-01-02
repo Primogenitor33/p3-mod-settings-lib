@@ -176,6 +176,8 @@ constexpr int NAMES = 132, DATES = 280, CYCLES = 362, LINKS = 430;
 constexpr u32 DARK = 0x002640FF, BLUE = 0x0E8AEAFF, PALE = 0x72B5FFFF, WHITE = 0xDCF2FFFF, ORANGE = 0xFFBC62FF, OTHER_TAB = 0x0A62B0FF;
 constexpr u32 PROMPTS = 0x00833BA0;                          // the camp menu's sheet with "X OK" and "O Back"
 enum { PROMPT_OK = 0, PROMPT_BACK = 1 };
+enum { SWITCH_BASE = 154, SWITCH_ON = 156, SWITCH_OFF = 157 };      // in the System menu's sheet, where "CONFIG" is, too
+static u32 sheet;
 enum View { MOD_LIST, ONE_MOD, SAVE_SLOTS, OWNERS, VIEWS };
 static bool open, main_menu;                                  // main_menu: no playthrough yet, so no Save Slots
 static int view, inside, at[VIEWS], top[VIEWS];              // inside: the mod, in ONE_MOD
@@ -271,7 +273,7 @@ static void title(u32 screen)
 		{ 97, 3, 32, 35, 35, 0 }, { 125, 132, 11, 32, 32, 0 }, { 67, 132, 30, 32, 32, 0 }, { 138, 132, 32, 32, 32, 0 }, { 3, 3, 29, 5, 35, 0 } };
 	static const Letter dark[] = { { 161, 3, 38, 35, 35, 0 }, { 33, 217, 33, 31, 31, 0 }, { 5, 89, 25, 29, 29, 0 }, { 3, 8, 31, 30, 35, 5 }, { 130, 3, 29, 35, 35, 0 },
 		{ 97, 3, 32, 35, 35, 0 }, { 125, 217, 11, 31, 31, 0 }, { 67, 217, 29, 31, 31, 0 }, { 139, 217, 31, 31, 31, 0 }, { 3, 3, 29, 5, 35, 0 } };
-	const u32 sheet = IRXME_VARIABLE(u32, screen + 20);
+	sheet = IRXME_VARIABLE(u32, screen + 20);
 	if (!sheet || !IRXME_VARIABLE(u32, sheet + 388)) return;
 	title(sheet, 30, blue, 24, 326, 100);
 	title(sheet, 20, dark, 54, 374, 100);
@@ -398,14 +400,10 @@ static void arrow(float x, float y, float by, u32 color)
 }
 static void value(const Option &o, int y, bool here)
 {
-	constexpr float SLANT_TOP = VALUE_EDGE + 74, SLANT_END = VALUE_EDGE + 45, END = VALUE_EDGE + SWITCH;
-	if (o.kind == TOGGLE) {
-		const bool on = *o.value;
-		box(VALUE_EDGE, y, SWITCH, HEIGHT, BLUE);
-		if (on) shape(VALUE_EDGE, SLANT_TOP, VALUE_EDGE, SLANT_END, y, y + HEIGHT, DARK, 10, 0);
-		else shape(SLANT_TOP, END, SLANT_END, END, y, y + HEIGHT, DARK, 10, 0);
-		middle(VALUE_EDGE + 24, y - 2, 40, on ? ORANGE : PALE, "ON");
-		middle(VALUE_EDGE + 90, y - 2, 48, on ? PALE : WHITE, "OFF");
+	if (o.kind == TOGGLE) {                                    // the pictures Config has for its own
+		draw_sprite(0, sheet, SWITCH_BASE, 0, VALUE_EDGE - 2, y - 1, 10);
+		if (*o.value) draw_sprite(0, sheet, SWITCH_ON, 0, VALUE_EDGE - 2, y - 1, 5);
+		else draw_sprite(0, sheet, SWITCH_OFF, 0, VALUE_EDGE + 42, y - 1, 5);
 		return;
 	}
 	const int v = *o.value;
