@@ -42,11 +42,19 @@ constexpr u32 IMPORTING = 0x007CE00C;                        // int, not 0: the 
 static u32 part() { return IRXME_VARIABLE(int, PART) == 1 ? ANSWER : 0; }
 
 #include "card.hpp"
+#include "text.hpp"
 SMALL static void sound(int which) { play_sound(0, 0, 0, which); }
 
 // ---- mods ------------------------------------------------------------------------------------
 // Every plugin's memory is in this range. A mod's table is found by its marks and by knowing its own address.
 static bool (*draw_button)(int, int, int, int, int);           // of a mod that shows other buttons than L1 and R1
+static bool before(const char *a, const char *b)
+{
+	const auto small = [](char c) { return c >= 'A' && c <= 'Z' ? c + 32 : u8(c); };
+	if (!a || !b) return false;
+	while (*a && small(*a) == small(*b)) a++, b++;
+	return small(*a) < small(*b);
+}
 IRXME_EXPORT int find_mods(u32 from, u32 to)
 {
 	int n = 0;
@@ -54,8 +62,10 @@ IRXME_EXPORT int find_mods(u32 from, u32 to)
 		const Buttons *b = reinterpret_cast<const Buttons *>(at);
 		if (b->self == b && b->mark_1 == MARK_1 && b->mark_2 == MARK_BUTTONS && b->version == VERSION) draw_button = b->draw;
 		const Mod *m = reinterpret_cast<const Mod *>(at);
-		if (m->self != m || m->mark_1 != MARK_1 || m->mark_2 != MARK_2 || (m->version & ~GLOBAL) != VERSION || m->count <= 0 || n == MODS) continue;
-		link.mods[n++] = at;
+		if (m->self != m || m->mark_1 != MARK_1 || m->mark_2 != MARK_2 || (m->version & ~(GLOBAL | CONDITIONS)) != VERSION || m->count <= 0 || n == MODS) continue;
+		int to_here = n++;                                      // in the order of the alphabet
+		for (; to_here && before(m->title, reinterpret_cast<const Mod *>(link.mods[to_here - 1])->title); to_here--) link.mods[to_here] = link.mods[to_here - 1];
+		link.mods[to_here] = at;
 	}
 	link.count = n;
 	return n;
@@ -70,8 +80,9 @@ static u32 hidden_changes(Action what)                       // 0: none
 	for (int i = 0; i < link.count; i++) for (int j = 0; j < mod(i).count; j++) {
 		if (what != KEEP && !link.playthrough && !global(i)) continue;      // no file yet
 		Option &o = const_cast<Option &>(mod(i).options[j]);
+		if (o.kind != HIDDEN) continue;
 		const int v = *static_cast<volatile int *>(o.value);
-		if (o.kind != HIDDEN || v == o.step) continue;
+		if (v == o.step) continue;
 		sum = (sum * 31 + v * 2 + j * 64) | 1;
 		if (what == LOOK) continue;
 		o.step = v;
@@ -159,11 +170,12 @@ IRXME_EXPORT void on_new_game()
 // New Game+ needs nothing: it goes on in the same playthrough.
 
 // ---- the page ------------------------------------------------------------------------------------
-constexpr int ROWS = 7, ROW = 33, LEFT_EDGE = 112, NAMES = 150, DATES = 294, CYCLES = 376, VALUES = 440, TOP = 112;     // the screen is 640 x 448, Config uses 67 to 379
-constexpr u32 BAR = 0x002640FF, OTHER_TAB = 0x0A62B0FF;
+// Places and colors are those of the game's Config. The screen is 640 x 448, Config uses 67 to 379.
+constexpr int ROWS = 7, ROW = 33, HEIGHT = 31, EDGE = 89, NAME = 100, VALUE_EDGE = 390, SWITCH = 117, TOP = 103, WIDE = 592;
+constexpr int NAMES = 132, DATES = 280, CYCLES = 362, LINKS = 430;
+constexpr u32 DARK = 0x002640FF, BLUE = 0x0E8AEAFF, PALE = 0x72B5FFFF, WHITE = 0xDCF2FFFF, ORANGE = 0xFFBC62FF, OTHER_TAB = 0x0A62B0FF;
 constexpr u32 PROMPTS = 0x00833BA0;                          // the camp menu's sheet with "X OK" and "O Back"
 enum { PROMPT_OK = 0, PROMPT_BACK = 1 };
-enum { LIGHT = 8, DARK = 10 };                                // the game's own text styles
 enum View { MOD_LIST, ONE_MOD, SAVE_SLOTS, OWNERS, VIEWS };
 static bool open, main_menu;                                  // main_menu: no playthrough yet, so no Save Slots
 static int view, inside, at[VIEWS], top[VIEWS];              // inside: the mod, in ONE_MOD
@@ -173,57 +185,54 @@ static_assert(sizeof(Slot) * SLOT_COUNT <= SLOTS_SIZE);
 static CardState card;
 static bool failed;
 
-// Rows of the page, without the hidden settings and the mods that have no others.
-static int options_shown(const Mod &m) { int n = 0; for (int i = 0; i < m.count; i++) n += m.options[i].kind != HIDDEN; return n; }
-static const Option &option_at(int row)
+// Rows of the page, without the hidden settings, those that don't matter now, and the mods that have no others.
+static bool is_shown(const Mod &m, int i)
 {
-	const Option *o = mod(inside).options;
-	while (o->kind == HIDDEN || row--) o++;
-	return *o;
+	const Option *o = m.options;
+	if (o[i].kind == HIDDEN || o[i].kind == CONDITION) return false;
+	while (i >= 0 && o[i].kind != CONDITION) i--;
+	if (i < 0 || !o[i].value) return true;
+	if (*o[i].value < o[i].min || *o[i].value > o[i].max) return false;
+	for (int k = 0; k < i; k++) if (o[k].value == o[i].value && o[k].kind < HIDDEN) return is_shown(m, k);
+	return true;
 }
+static bool depends(const Mod &m, int i) { while (i >= 0 && m.options[i].kind != CONDITION) i--; return i >= 0 && m.options[i].value; }
+static int options_shown(const Mod &m) { int n = 0; for (int i = 0; i < m.count; i++) n += is_shown(m, i); return n; }
+static int option_at(int row) { int i = 0; while (!is_shown(mod(inside), i) || row--) i++; return i; }
+static int row_of(int option) { int n = 0; for (int i = 0; i < option; i++) n += is_shown(mod(inside), i); return n; }
 static int mods_shown() { int n = 0; for (int i = 0; i < link.count; i++) n += options_shown(mod(i)) > 0; return n; }
 static int mod_at(int row) { int i = 0; while (!options_shown(mod(i)) || row--) i++; return i; }
 
-static void text(int x, int y, int style, const char *s) { if (s) draw_text(x, y, 1.0f, 0xFFFFFFFF, style, 1, s, 0, 120); }
 // Both pages have the same two tabs at the top, shaped as in the Velvet Room: a bar with a point at its outer end, the
 // button inside it. The one you are in is dark. L1 and R1 are shaped as in the Persona Compendium, a little
-// heavier. Its pictures aren't loaded in the camp menu, so all of it is drawn from shapes with
-// slanted sides, soft at the edges.
+// heavier. Its pictures aren't loaded in the camp menu, so all of it is drawn from shapes with slanted sides.
 struct Part { short x, w; u8 y, h; signed char left, right; };       // x, w and how far each side moves with a line: in 1/32
-enum { ABOVE = 64, BELOW = 128 };                             // with h: its first or last line is faint
 static void draw(const Part *p, int n, int x, int top, u32 color, float z)
 {
 	for (; n--; p++) {
-		const int last = (p->h & 63) - 1;
-		int left = x + p->x, right = left + p->w;
-		for (int i = 0; i <= last; i++, left += p->left, right += p->right) {
-			const int from = left >> 5, wide = (right >> 5) - from, y = top + p->y + i;
-			const bool faint = (!i && p->h & ABOVE) || (i == last && p->h & BELOW);
-			draw_box(faint ? 0xFFFFFF50 : color, z, from + 1, y, wide - 1, 1);
-			if (faint) continue;
-			draw_box(color - (left & 31) * 8, z, from, y, 1, 1);           // the last byte is how solid it is
-			draw_box(color - 255 + (right & 31) * 8, z, from + wide, y, 1, 1);
-		}
+		const int h = p->h & 63;
+		const float left = x + p->x / 32.0f, right = left + p->w / 32.0f;
+		shape(left, right, left + p->left * h / 32.0f, right + p->right * h / 32.0f, top + p->y, top + p->y + h, color, z, p->h & (ABOVE | BELOW));
 	}
 }
-template <int N> static void draw(const Part (&parts)[N], int x, int y, u32 color = 0xFFFFFFFF, float z = 1) { draw(parts, N, x * 32, y, color, z); }
+template <int N> static void draw(const Part (&parts)[N], int x, int y, u32 color = 0xFFFFFFFF, float z = 1) { draw(parts, N, x, y, color, z); }
 static void tabs(bool mods)
 {
-	static constexpr Part left_tab[] = { { 65 * 32 + 16, 231 * 32 - 16, 0, 16, -32, 0 }, { 50 * 32 + 16, 246 * 32 - 16, 16, 16, 32, 0 } };
-	static constexpr Part right_tab[] = { { 344 * 32, 231 * 32 - 16, 0, 16, 0, 32 }, { 344 * 32, 246 * 32 - 16, 16, 16, 0, -32 } };
-	static constexpr Part arrows[] = { { 2502, 34, 0, 9, -47, 0 }, { 2139, 397, 9, 8, 47, 0 }, { 18016, 34, 0, 9, 0, 47 }, { 18016, 397, 9, 8, 0, -47 } };
+	static constexpr Part left_tab[] = { { 65 * 32 + 16, 231 * 32 - 16, 0, 16, -32, 0 }, { 49 * 32 + 16, 247 * 32 - 16, 16, 16, 32, 0 } };
+	static constexpr Part right_tab[] = { { 344 * 32, 231 * 32 - 16, 0, 16, 0, 32 }, { 344 * 32, 247 * 32 - 16, 16, 16, 0, -32 } };
+	static constexpr Part arrows[] = { { 2536, 0, 0, 8, -50, 0 }, { 2136, 400, 8, 8, 50, 0 }, { 18016, 0, 0, 8, 0, 50 }, { 18016, 400, 8, 8, 0, -50 } };
 	static constexpr Part l[] = { { 187, 288, 0, 17 | ABOVE, -11, -11 }, { 66, 600, 11, 7 | ABOVE | BELOW, -11, -8 } };
-	static constexpr Part r[] = { { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }, { 300, 440, 0, 5 | ABOVE, 0, 37 }, { 605, 300, 5, 3, -5, 0 },
-		{ 300, 605, 7, 5 | ABOVE, 0, -38 }, { 350, 330, 12, 6 | BELOW, 27, 31 } };
-	static constexpr Part one[] = { { 32, 288, 0, 18 | ABOVE | BELOW, -10, -11 }, { -42, 200, 2, 3, -80, 0 }, { -242, 340, 5, 4 | BELOW, -8, -20 } };
+	static constexpr Part r[] = { { 187, 288, 0, 18 | ABOVE | BELOW, -11, -11 }, { 300, 440, 0, 5 | ABOVE, 0, 37 }, { 605, 320, 5, 3, -5, 0 },
+		{ 300, 625, 7, 5 | ABOVE, 0, -42 }, { 350, 330, 12, 6 | BELOW, 27, 31 } };
+	static constexpr Part one[] = { { 32, 288, 0, 18 | ABOVE | BELOW, -10, -11 }, { 12, 160, 2, 3, -85, 0 }, { -243, 341, 5, 4 | BELOW, -8, -20 } };
 	constexpr int LETTERS = 39;
-	draw(left_tab, 0, 32, mods ? OTHER_TAB : BAR, 20);
-	draw(right_tab, 0, 32, mods ? BAR : OTHER_TAB, 20);
+	draw(left_tab, 0, 32, mods ? OTHER_TAB : DARK, 20);
+	draw(right_tab, 0, 32, mods ? DARK : OTHER_TAB, 20);
 	draw(arrows, 0, 40);
 	if (!draw_button || !draw_button(BUTTON_L, 84, LETTERS, 56, 18)) { draw(l, 84, LETTERS); draw(one, 115, LETTERS); }
 	if (!draw_button || !draw_button(BUTTON_R, 504, LETTERS, 56, 18)) { draw(r, 509, LETTERS); draw(one, 548, LETTERS); }
-	text(143, 30, LIGHT, "Game Config");
-	text(361, 30, LIGHT, "Mod Settings");
+	text(143, 30, 0xFFFFFFFF, "Game Config");
+	text(361, 30, 0xFFFFFFFF, "Mod Settings");
 }
 // The big title at the left, as the game's own "CONFIG": blue behind, dark in front, turned to read upwards. There is no
 // "MOD SETTINGS" in the System menu's sheet, so it is put together from the letters of its other titles.
@@ -310,9 +319,18 @@ static void change(const Option &o, int by)
 	sound(VALUE);
 	happened(CHANGED);
 }
+static int value_width;
+static void widen(const char *s) { const int w = s ? int(width(s)) + 44 : 0; if (w > value_width) value_width = w < WIDE - VALUE_EDGE ? w : WIDE - VALUE_EDGE; }
 static void go(int to)                                       // always begins at the top
 {
 	view = to; at[to] = top[to] = 0;
+	if (to != ONE_MOD) return;
+	value_width = SWITCH;                                   // all boxes of a page are as wide as its longest value needs
+	for (int i = 0; i < mod(inside).count; i++) {
+		const Option &o = mod(inside).options[i];
+		for (int v = 0; o.kind == CHOICE && v <= o.max; v++) widen(o.names[v]);
+		if (o.kind == NUMBER) { char s[16]; add(s, o.min); widen(s); add(s, o.max); widen(s); }
+	}
 }
 static void press(u32 now, u32 again, int here)              // buttons other than up, down and back
 {
@@ -327,7 +345,8 @@ static void press(u32 now, u32 again, int here)              // buttons other th
 		card = look_at_card();
 		return;
 	case ONE_MOD: {
-		const Option &o = option_at(here);
+		const int option = option_at(here);
+		const Option &o = mod(inside).options[option];
 		if ((now | again) & RIGHT) change(o, 1);
 		else if ((now | again) & LEFT) change(o, -1);
 		else if ((now & CROSS) && o.kind != NUMBER) change(o, 1);
@@ -335,6 +354,7 @@ static void press(u32 now, u32 again, int here)              // buttons other th
 			*o.value = o.otherwise; link.mod = inside; link.option = &o - mod(inside).options;
 			sound(VALUE); happened(CHANGED);
 		}
+		at[ONE_MOD] = row_of(option);                          // others may have come or gone
 		return;
 	}
 	case SAVE_SLOTS:
@@ -369,36 +389,69 @@ static void read_next_slot()
 	link.plays[slots_read] = 0;
 	if (++slots_read == SLOT_COUNT) happened(SLOTS);
 }
-static void row(int i, int y, int style)
+static void box(int x, int y, int w, int h, u32 color) { shape(x, x + w, x, x + w, y, y + h, color, 20, 0); }
+// An arrow in a value's box, 10 high.
+static void arrow(float x, float y, float by, u32 color)
+{
+	if (by < 0) { shape(x, x, x + by, x, y, y + 5, color, 1, 0); shape(x + by, x, x, x, y + 5, y + 10, color, 1, 0); }
+	else { shape(x, x, x, x + by, y, y + 5, color, 1, 0); shape(x, x + by, x, x, y + 5, y + 10, color, 1, 0); }
+}
+static void value(const Option &o, int y, bool here)
+{
+	constexpr float SLANT_TOP = VALUE_EDGE + 74, SLANT_END = VALUE_EDGE + 45, END = VALUE_EDGE + SWITCH;
+	if (o.kind == TOGGLE) {
+		const bool on = *o.value;
+		box(VALUE_EDGE, y, SWITCH, HEIGHT, BLUE);
+		if (on) shape(VALUE_EDGE, SLANT_TOP, VALUE_EDGE, SLANT_END, y, y + HEIGHT, DARK, 10, 0);
+		else shape(SLANT_TOP, END, SLANT_END, END, y, y + HEIGHT, DARK, 10, 0);
+		middle(VALUE_EDGE + 24, y - 2, 40, on ? ORANGE : PALE, "ON");
+		middle(VALUE_EDGE + 90, y - 2, 48, on ? PALE : WHITE, "OFF");
+		return;
+	}
+	const int v = *o.value;
+	box(VALUE_EDGE, y, value_width, HEIGHT, DARK);
+	middle(VALUE_EDGE + value_width / 2, y - 2, value_width - 36, here ? ORANGE : WHITE, shown(o));
+	if (!here) return;
+	if (o.kind == CHOICE || v > o.min) arrow(VALUE_EDGE + 13, y + 10.5f, -7, ORANGE);
+	if (o.kind == CHOICE || v < o.max) arrow(VALUE_EDGE + value_width - 13, y + 10.5f, 7, ORANGE);
+}
+static void row(int i, int y, bool here)
 {
 	char s[24];
-	if (view == MOD_LIST) { text(LEFT_EDGE, y, style, i < mods_shown() ? mod(mod_at(i)).title : "Save Slots"); return; }
+	const u32 color = here ? WHITE : BLUE;
+	const int end = view == ONE_MOD ? VALUE_EDGE - 3 : view == MOD_LIST ? VALUE_EDGE + SWITCH : WIDE;
+	box(EDGE, y, here ? end - EDGE : 6, HEIGHT, here ? DARK : BLUE);
+	y -= 2;
+	if (view == MOD_LIST) { text(NAME, y, color, i < mods_shown() ? mod(mod_at(i)).title : "Save Slots", end - NAME - 4); return; }
 	if (view == ONE_MOD) {
-		const Option &o = option_at(i);
-		text(LEFT_EDGE, y, style, o.label);
-		text(VALUES, y, style, shown(o));
+		const int option = option_at(i);
+		const Option &o = mod(inside).options[option];
+		const int x = NAME + (depends(mod(inside), option) ? 14 : 0);      // a little further in: it belongs to one above
+		if (!here) box(end - 6, y + 2, 6, HEIGHT, BLUE);
+		text(x, y, color, o.label, end - x - 8);
+		value(o, y + 2, here);
 		return;
 	}
 	const Slot *slot = &slots[i];
 	if (view == OWNERS) {
 		add_playthrough(s, link.list[i]);
-		text(LEFT_EDGE, y, style, s);
+		text(NAME, y, color, s);
 		slot = nullptr;
 		for (int k = 0; k < SLOT_COUNT && !slot; k++) if (k != at[SAVE_SLOTS] && link.plays[k] == link.list[i]) slot = &slots[k];
-		if (!slot) { text(NAMES + 100, y, style, "No other save on this card"); return; }
-		text(NAMES + 100, y, style, who(*slot));
-		text(DATES + 100, y, style, when(*slot));
+		if (!slot) { text(NAMES + 100, y, color, "No other save on this card"); return; }
+		text(NAMES + 100, y, color, who(*slot), 140);
+		text(DATES + 100, y, color, when(*slot));
 		return;
 	}
 	add(s, i + 1);
-	text(LEFT_EDGE, y, style, s);
-	if (slot->state != USED) { text(NAMES, y, style, slot->state == EMPTY ? "Empty" : "Can't be read"); return; }
-	text(NAMES, y, style, who(*slot));
-	text(DATES, y, style, when(*slot));
-	if (slot->cycle) text(CYCLES, y, style, "NG+");
+	text(NAME, y, color, s);
+	if (slot->state != USED) { text(NAMES, y, color, slot->state == EMPTY ? "Empty" : "Can't be read"); return; }
+	text(NAMES, y, color, who(*slot), 140);
+	text(DATES, y, color, when(*slot));
+	if (slot->cycle) text(CYCLES, y, color, "NG+");
 	if (slots_read < SLOT_COUNT) return;                        // not known yet
 	if (link.plays[i]) add_playthrough(s, link.plays[i]); else add(s, "Not linked");
-	text(VALUES, y, style, s);
+	text(LINKS, y, color, s);
 }
 static const char *heading()
 {
@@ -423,7 +476,7 @@ static const char *help()
 		if (!link.playthrough) return "Not linked yet: kept from your next save on.";
 		add_playthrough(add(s, "You are playing "), link.playthrough);
 		return s;
-	case ONE_MOD: return option_at(at[ONE_MOD]).help;
+	case ONE_MOD: return mod(inside).options[option_at(at[ONE_MOD])].help;
 	case SAVE_SLOTS:
 		if (failed) return "That did not work. Nothing was changed.";
 		if (slots_read < SLOT_COUNT) return "Reading the memory card...";
@@ -432,48 +485,56 @@ static const char *help()
 	}
 	return "The save will use the settings of this one.";
 }
-static void page(u32 screen, u32 now, u32 again)
+static bool no_card() { return view == SAVE_SLOTS && card == CARD_MISSING; }
+static int rows()
 {
-	if (view == SAVE_SLOTS) read_next_slot();
-	const bool no_card = view == SAVE_SLOTS && card == CARD_MISSING;
-	const int count = view == MOD_LIST ? mods_shown() + !main_menu : view == ONE_MOD ? options_shown(mod(inside)) : view == OWNERS ? link.listed : no_card ? 0 : slots_read;
-
-	if (now & L1) { sound(BACK); open = false; return; }        // back to the game's Config from anywhere
+	switch (view) {
+	case MOD_LIST: return mods_shown() + !main_menu;
+	case ONE_MOD: return options_shown(mod(inside));
+	case OWNERS: return link.listed;
+	}
+	return no_card() ? 0 : slots_read;
+}
+static void buttons(u32 now, u32 again)
+{
 	if (now & CIRCLE) {
 		sound(BACK);
 		view = view == OWNERS ? SAVE_SLOTS : MOD_LIST;          // on the row you came from
 		return;
 	}
-	int &here = at[view], &first = top[view];
-	if (count) {
-		const int before = here;
-		if (now & UP) here = here ? here - 1 : count - 1;
-		else if (now & DOWN) here = here < count - 1 ? here + 1 : 0;
-		else if (again & UP) here -= here > 0;
-		else if (again & DOWN) here += here < count - 1;
-		if (here != before) sound(MOVE);
-		if (here < first) first = here;
-		if (here >= first + ROWS) first = here - ROWS + 1;
-		const int was = view;
-		if (view != SAVE_SLOTS || slots_read == SLOT_COUNT) press(now, again, here);
-		if (view != was) return;
-	}
+	const int count = rows();
+	if (!count) return;
+	int &here = at[view];
+	const int before = here;
+	if (now & UP) here = here ? here - 1 : count - 1;
+	else if (now & DOWN) here = here < count - 1 ? here + 1 : 0;
+	else if (again & UP) here -= here > 0;
+	else if (again & DOWN) here += here < count - 1;
+	if (here != before) sound(MOVE);
+	if (view != SAVE_SLOTS || slots_read == SLOT_COUNT) press(now, again, here);
+}
+// Drawn in every frame, after the buttons: one without a picture would be seen as a flash.
+static void page(u32 screen)
+{
+	const int count = rows(), here = at[view];
+	int &first = top[view];
+	if (first > count - ROWS) first = count > ROWS ? count - ROWS : 0;
+	if (here < first) first = here;
+	if (here >= first + ROWS) first = here - ROWS + 1;
 
-	if (main_menu) draw_box(0x72B5FFFF, 100, 0, 20, 640, 410);   // there, Config draws its background itself
+	if (main_menu) draw_box(PALE, 100, 0, 20, 640, 410);         // there, Config draws its background itself
 	title(screen);
-	text(LEFT_EDGE, 78, DARK, heading());
-	if (no_card) text(LEFT_EDGE, TOP, DARK, "There is no memory card in slot 1.");
-	for (int i = first; i < count && i < first + ROWS; i++) {
-		const int y = TOP + (i - first) * ROW;
-		if (i == here) draw_box(BAR, 20, LEFT_EDGE - 10, y + 2, 480, ROW - 2);
-		row(i, y, i == here ? LIGHT : DARK);
-	}
+	const int end = view == ONE_MOD ? VALUE_EDGE + value_width : view == MOD_LIST ? VALUE_EDGE + SWITCH : WIDE;
+	text(EDGE, 67, DARK, heading(), end - EDGE);               // a line under it, and no bar: it isn't one of the rows
+	box(EDGE, 95, end - EDGE, 2, DARK);
+	if (no_card()) text(EDGE, TOP, DARK, "There is no memory card in slot 1.");
+	for (int i = first; i < count && i < first + ROWS; i++) row(i, TOP + (i - first) * ROW, i == here);
 	tabs(true);
 	if (const u32 prompts = IRXME_VARIABLE(u32, PROMPTS)) {
 		draw_sprite(0, prompts, PROMPT_OK, 0, 494, 415, 1);
 		draw_sprite(0, prompts, PROMPT_BACK, 0, 561, 415, 1);
 	}
-	if (!no_card) text(LEFT_EDGE, 348, DARK, help());
+	if (!no_card()) text(EDGE, 346, DARK, help(), WIDE - EDGE);
 }
 
 // The camp menu's System is a task. What it does is a number at the start of its data, and 8 is Config when it takes
@@ -483,9 +544,15 @@ static int config(u32 task, int (*original)(u32), bool in_main_menu)
 	const u32 screen = IRXME_VARIABLE(u32, task + 60);
 	if (IRXME_VARIABLE(int, screen) != 8) { open = false; return original(task); }
 	main_menu = in_main_menu;
-	if (!open && button(PRESSED) & R1) { open = true; go(MOD_LIST); sound(OK); page(screen, 0, 0); return 0; }
+	if (!open && button(PRESSED) & R1) { open = true; go(MOD_LIST); sound(OK); page(screen); return 0; }
 	if (open && view == MOD_LIST && button(PRESSED) & CIRCLE && !(button(PRESSED) & L1)) open = false;      // the game closes its Config itself
-	if (open) { page(screen, button(PRESSED) | button(STICK), button(REPEATED) | button(STICK_REPEATED)); return 0; }
+	if (open && button(PRESSED) & L1) { open = false; sound(BACK); }        // back to the game's Config from anywhere
+	if (open) {
+		if (view == SAVE_SLOTS) read_next_slot();
+		buttons(button(PRESSED) | button(STICK), button(REPEATED) | button(STICK_REPEATED));
+		page(screen);
+		return 0;
+	}
 	const int r = original(task);
 	tabs(false);
 	return r;

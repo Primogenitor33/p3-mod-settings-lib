@@ -193,8 +193,11 @@ template <class F> static void each(F f)
 {
 	const int mods = LINKED(count);
 	for (int i = 0; i < mods; i++) {
-		const Mod m = get<Mod>(get<u32>(LINK + __builtin_offsetof(Link, mods) + 4 * i));
-		for (int j = 0; j < m.count; j++) f(i, m, j, get<Option>(m.options + j * sizeof(Option)));
+		Mod m = get<Mod>(get<u32>(LINK + __builtin_offsetof(Link, mods) + 4 * i));
+		const auto condition = [&](int j) { return m.version & p3s::CONDITIONS && get<int>(m.options + j * sizeof(Option) + __builtin_offsetof(Option, kind)) == p3s::CONDITION; };
+		while (m.count && condition(0)) { m.options += sizeof(Option); m.count--; }      // so that the first and the last one are settings
+		while (m.count && condition(m.count - 1)) m.count--;
+		for (int j = 0; j < m.count; j++) if (!condition(j)) f(i, m, j, get<Option>(m.options + j * sizeof(Option)));
 	}
 }
 static bool global(const Mod &m) { return m.version & p3s::GLOBAL; }

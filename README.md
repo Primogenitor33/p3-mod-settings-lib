@@ -1,7 +1,7 @@
 # Mod Settings for Persona 3 FES
 
 Configure mods inside the game: open **Config** in the camp menu or the main menu and press **R1**. Every installed mod that supports it
-is listed there, each with its own page. Settings are kept for each playthrough, or once for all of them if the mod wants that.
+is listed there from A to Z, each with its own page. Settings are kept for each playthrough, or once for all of them if the mod wants that.
 
 For [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me), US version (`SLUS-21621`). Works for `.irx` and `.ram` mods.
 
@@ -49,6 +49,28 @@ Then just use the variables. The `1` at the end of each setting is its default, 
 4. a TOML file of your own with the defaults, or `nullptr`
 
 There is also `p3s::number(key, label, help, variable, default, min, max, step)`.
+
+### Settings that only matter sometimes
+
+Put `p3s::when(variable, value)` in front of settings that only make sense when another one has a certain value. They appear below it, a little
+further in, and are gone when it is changed:
+
+```cpp
+	p3s::toggle("random", "Randomize tracks", "Plays a random track each time.", randomize, 0),
+	p3s::when(randomize, 1),
+	p3s::choice("start", "Track start", "Where a track begins.", start, starts, 0),
+	p3s::number("fade", "Fade in", "In frames.", fade, 20, 0, 120, 5),
+	p3s::always(),
+	p3s::number("volume", "Volume", "From 0 to 100.", volume, 80, 0, 100, 10));
+```
+
+- It counts for everything after it, up to the next `p3s::when` or `p3s::always()`. `p3s::when(variable, from, to)` takes a range.
+- If the setting it depends on isn't shown itself, neither are these.
+- This is only about what is shown. Settings that aren't keep their values, and are in the TOML file, so check the first one in your mod, too.
+- In an `.irx` without EE code it is `settings.when(0, 1)` and `settings.always()`. The first number says which setting, counted from 0.
+- An older `modsettings.irx` doesn't list a mod that uses this, and its settings keep their defaults. Mods that don't use it work with both.
+
+Long titles and names are drawn narrower to fit. About 25 letters fit for a setting, and 14 for the name of a choice.
 
 ### The same settings in every playthrough
 
@@ -171,7 +193,7 @@ PCSX2 save states bypass all this: the game doesn't load a save then. The settin
 In PCSX2, with copies of memory cards: both parts of the game, the first save of a New Game, linking saves, saving over a slot, New Game+, a
 save copied to another card, swapping and removing cards while the game runs (also in the middle of linking), full and nearly full cards,
 folder memory cards, settings from the main menu in a New Game and with linked and unlinked saves, a full list of links, hidden settings
-of a `.ram` and an `.irx` mod, global settings of both, button names drawn by another mod, and the folder in
+of a `.ram` and an `.irx` mod, global settings of both, settings that depend on others in both, button names drawn by another mod, and the folder in
 the console's Browser. Transferring data from the first Persona 3 was tried with a renamed FES save, up to the choice of difficulty.
 
 Not tested: a real PS2, and many mods at once.

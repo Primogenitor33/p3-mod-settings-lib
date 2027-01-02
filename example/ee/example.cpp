@@ -9,6 +9,7 @@ static void changed() { told++; print("[example] greet %d, times %d, mood %s, to
 
 P3_SETTINGS("example", "Example Mod", changed, nullptr,
 	p3s::toggle("greet", "Greeting", "Say hello in the log.", greet, 1),
+	p3s::when(greet, 1),                                    // these two don't matter without a greeting
 	p3s::number("times", "How often", "From 0 to 10 times.", times, 3, 0, 10),
 	p3s::choice("mood", "Mood", "How the greeting sounds.", mood, moods, 1),
 	p3s::hidden("told", told));
