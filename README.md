@@ -20,7 +20,7 @@ line in `plugins.txt`. One that a mod brings along does no harm below `modsettin
 |---|---|
 | R1 | From the game's Config to Mod Settings |
 | L1 | Back to the game's Config, from any page |
-| Up, Down | Choose |
+| Up, Down | Choose. A press at the end goes on at the other end, holding stops there |
 | Cross | Open a mod, switch a setting |
 | Left, Right | Change a setting |
 | Triangle | Back to the default |

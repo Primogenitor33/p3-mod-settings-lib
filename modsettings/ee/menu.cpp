@@ -172,7 +172,7 @@ IRXME_EXPORT void on_new_game()
 // ---- the page ------------------------------------------------------------------------------------
 // Places and colors are those of the game's Config. The screen is 640 x 448, Config uses 67 to 379.
 constexpr int ROWS = 7, ROW = 33, HEIGHT = 31, EDGE = 89, NAME = 100, VALUE_EDGE = 390, SWITCH = 117, TOP = 103, WIDE = 592;
-constexpr int NAMES = 132, DATES = 280, CYCLES = 362, LINKS = 430;
+constexpr int NAMES = 138, DATES = 280, CYCLES = 362, LINKS = 430;
 constexpr u32 DARK = 0x002640FF, BLUE = 0x0E8AEAFF, PALE = 0x72B5FFFF, WHITE = 0xDCF2FFFF, ORANGE = 0xFFBC62FF, OTHER_TAB = 0x0A62B0FF;
 constexpr u32 PROMPTS = 0x00833BA0;                          // the camp menu's sheet with "X OK" and "O Back"
 enum { PROMPT_OK = 0, PROMPT_BACK = 1 };
@@ -418,13 +418,14 @@ static void row(int i, int y, bool here)
 	char s[24];
 	const u32 color = here ? WHITE : BLUE;
 	const int end = view == ONE_MOD ? VALUE_EDGE - 3 : view == MOD_LIST ? VALUE_EDGE + SWITCH : WIDE;
-	box(EDGE, y, here ? end - EDGE : 6, HEIGHT, here ? DARK : BLUE);
+	const int option = view == ONE_MOD ? option_at(i) : 0;
+	const int in = view == ONE_MOD && depends(mod(inside), option) ? 14 : 0;      // a little further in: it belongs to one above
+	box(EDGE + in, y, here ? end - EDGE - in : 6, HEIGHT, here ? DARK : BLUE);
 	y -= 2;
 	if (view == MOD_LIST) { text(NAME, y, color, i < mods_shown() ? mod(mod_at(i)).title : "Save Slots", end - NAME - 4); return; }
 	if (view == ONE_MOD) {
-		const int option = option_at(i);
 		const Option &o = mod(inside).options[option];
-		const int x = NAME + (depends(mod(inside), option) ? 14 : 0);      // a little further in: it belongs to one above
+		const int x = NAME + in;
 		if (!here) box(end - 6, y + 2, 6, HEIGHT, BLUE);
 		text(x, y, color, o.label, end - x - 8);
 		value(o, y + 2, here);
@@ -504,7 +505,7 @@ static void buttons(u32 now, u32 again)
 	if (!count) return;
 	int &here = at[view];
 	const int before = here;
-	if (now & UP) here = here ? here - 1 : count - 1;
+	if (now & UP) here = here ? here - 1 : count - 1;            // around the end with a press, but held it stops there
 	else if (now & DOWN) here = here < count - 1 ? here + 1 : 0;
 	else if (again & UP) here -= here > 0;
 	else if (again & DOWN) here += here < count - 1;
@@ -527,6 +528,12 @@ static void page(u32 screen)
 	box(EDGE, 95, end - EDGE, 2, DARK);
 	if (no_card()) text(EDGE, TOP, DARK, "There is no memory card in slot 1.");
 	for (int i = first; i < count && i < first + ROWS; i++) row(i, TOP + (i - first) * ROW, i == here);
+	if (count > ROWS) {                                        // which part of the list this is
+		constexpr int LENGTH = ROWS * ROW - (ROW - HEIGHT);
+		const int part = LENGTH * ROWS / count;
+		box(end + 8, TOP, 6, LENGTH, BLUE);
+		shape(end + 8, end + 14, end + 8, end + 14, TOP + (LENGTH - part) * first / (count - ROWS), TOP + (LENGTH - part) * first / (count - ROWS) + part, DARK, 10, 0);
+	}
 	tabs(true);
 	if (const u32 prompts = IRXME_VARIABLE(u32, PROMPTS)) {
 		draw_sprite(0, prompts, PROMPT_OK, 0, 494, 415, 1);
