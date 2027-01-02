@@ -427,7 +427,7 @@ static void row(int i, int y, bool here)
 		const Option &o = mod(inside).options[option];
 		const int x = NAME + in;
 		if (!here) box(end - 6, y + 2, 6, HEIGHT, BLUE);
-		text(x, y, color, o.label, end - x - 8);
+		text(x, y, color, o.label, end - x - 14);
 		value(o, y + 2, here);
 		return;
 	}

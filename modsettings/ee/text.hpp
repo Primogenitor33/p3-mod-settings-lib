@@ -57,15 +57,68 @@ static int width(const char *s)
 	}
 	return x;
 }
+// The game can draw a text narrower, but then it doesn't make the empty space to the left of a letter smaller, and it rounds each
+// distance down, so the letters stand unevenly. Here the game makes and draws the letters, and we say where they go.
+struct Char {
+	u16 code; u8 unused[2];
+	int x, y, step;                                           // x and y in 1/16 and 1/8
+	u32 color; u8 font, unused_2[3], wide, high, unused_3[14];
+	Char *next;
+};
+struct Line { u32 unused; int x, y; u32 unused_2[2]; float z; u32 unused_3; Char *first; };
+static_assert(sizeof(Char) == 44 && __builtin_offsetof(Char, wide) == 24 && __builtin_offsetof(Char, next) == 40);
+static_assert(__builtin_offsetof(Line, z) == 20 && __builtin_offsetof(Line, first) == 28);
+IRXME_FUNCTION(Line *, make_line, 0x003B0970, const char *text, int font, int style, int, int);
+IRXME_FUNCTION(void, draw_line, 0x003B1360, Line *, int, int);
+IRXME_FUNCTION(void, free_line, 0x003B0030, Line *);
+// In points of its picture, which is 32 wide: where a letter begins, and how far it is to the next one.
+struct Space { int from, step; };
+static Space space(const Char &c, int last)
+{
+	const int special = c.code - 0x8080, letter = c.code == ' ' ? 503 : c.code < 128 ? c.code - ' ' : (special & 0xFF00) / 2 + (special & 0x7F);
+	const signed char *w = reinterpret_cast<const signed char *>(IRXME_VARIABLE(u32, FONT + 16) + 2 * letter);
+	if (letter < 0 || 2 * letter >= IRXME_VARIABLE(int, FONT + 8) || !w[1]) return { 0, 32 };
+	const bool thin = c.code == '!' || c.code == '1', round = c.code == 'a' || c.code == 'e' || c.code == 'o' || c.code == 'u';
+	const int closer = !round ? 0 : last == 'T' ? 3 : last == 'Y' ? 2 : 0;
+	return { w[0] - (thin ? 2 : 0) + closer, w[1] - w[0] + (letter < 454 ? 2 : 3) + (thin ? 4 : 0) - closer };
+}
+static void narrow_text(int x, int y, u32 color, const char *s, int most, bool centered)
+{
+	volatile u16 &mode = IRXME_VARIABLE(u16, 0x007CD500);
+	mode = (mode | 1) & ~2;                                   // as draw_text does it: each letter has its own width
+	Line *const line = make_line(s, 1, WHITE_TEXT, 0, 0);
+	mode = (mode & ~1) | 2;
+	if (!line) return;
+	int all = 0, last = 0;
+	for (const Char *c = line->first; c; last = c->code, c = c->next) all += space(*c, last).step;
+	int wide = all ? most * 32 / all : 0;
+	if (wide > SIZE * WIDTH / 128) wide = SIZE * WIDTH / 128;
+	if (wide < 1) wide = 1;
+	line->x = 16 * x - (centered ? all * wide / 4 : 0);
+	line->y = 8 * y;
+	line->z = 1;
+	int at = last = 0;
+	for (Char *c = line->first; c; last = c->code, c = c->next) {
+		const Space p = space(*c, last);
+		c->x = (at - p.from) * wide / 2;
+		c->step = 0;
+		c->wide = wide;
+		c->color = color;
+		at += p.step;
+	}
+	draw_line(line, 1, 0);
+	free_line(line);
+}
 // most: how wide it may be, 0 for no limit. Longer ones are drawn narrower.
 static void text(int x, int y, u32 color, const char *s, int most = 0)
 {
 	if (!s) return;
-	const int wide = most ? width(s) : 0;
-	draw_text(x, y, 1, color, WHITE_TEXT, 1, s, 0, wide > most ? WIDTH * most / wide : WIDTH);
+	if (most && width(s) > most) narrow_text(x, y, color, s, most, false);
+	else draw_text(x, y, 1, color, WHITE_TEXT, 1, s, 0, WIDTH);
 }
 static void middle(int x, int y, int most, u32 color, const char *s)
 {
 	const int w = width(s);
-	text(x - (w > most ? most : w) / 2, y, color, s, most);
+	if (w > most) narrow_text(x, y, color, s, most, true);
+	else text(x - w / 2, y, color, s);
 }
